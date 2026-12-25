@@ -46,18 +46,18 @@ func newPromptGate(cfg *config.Config, res *secrets.Resolver, in io.Reader, out 
 	return &promptGate{cfg: cfg, res: res, in: bufio.NewReader(in), fd: fd, out: out, now: time.Now}
 }
 
-func (g *promptGate) Authorize(_ context.Context, op audit.Op, profile string) error {
+func (g *promptGate) Authorize(_ context.Context, op audit.Op, effect app.Effect, profile string) error {
 	grp, ok := g.groupFor(profile)
 	if !ok {
 		return nil // no group → no policy
 	}
 	if grp.ConfirmDestructive {
-		if err := g.confirmName(op, profile); err != nil {
+		if err := g.confirmName(op, effect, profile); err != nil {
 			return err
 		}
 	}
 	if grp.Require2FA {
-		if err := g.confirmTOTP(op, profile, grp.TOTPSecret); err != nil {
+		if err := g.confirmTOTP(op, effect, profile, grp.TOTPSecret); err != nil {
 			return err
 		}
 	}
@@ -74,21 +74,21 @@ func (g *promptGate) groupFor(profile string) (config.GroupConfig, bool) {
 	return grp, ok
 }
 
-func (g *promptGate) confirmName(op audit.Op, profile string) error {
-	_, _ = fmt.Fprintf(g.out, "%s on %q is destructive. Type the profile name to confirm: ", op, profile)
+func (g *promptGate) confirmName(op audit.Op, effect app.Effect, profile string) error {
+	_, _ = fmt.Fprintf(g.out, "%s %s %q. Type the profile name to confirm: ", op, effect, profile)
 	line, _ := g.in.ReadString('\n')
 	if strings.TrimSpace(line) != profile {
-		return &errs.Error{Op: "gate", Code: errs.CodeUser, Hint: "confirmation did not match the profile name; aborted"}
+		return &errs.Error{Op: "gate", Code: errs.CodeUser, Hint: fmt.Sprintf("confirmation did not match the profile name %q; aborted", profile)}
 	}
 	return nil
 }
 
-func (g *promptGate) confirmTOTP(op audit.Op, profile, secretRef string) error {
+func (g *promptGate) confirmTOTP(op audit.Op, effect app.Effect, profile, secretRef string) error {
 	secret, err := g.res.Resolve(secretRef)
 	if err != nil || strings.TrimSpace(secret) == "" {
 		return &errs.Error{Op: "gate", Code: errs.CodeUser, Hint: "group requires 2FA but its totp_secret is unset or unresolvable"}
 	}
-	_, _ = fmt.Fprintf(g.out, "%s on %q requires 2FA. Enter your 6-digit code: ", op, profile)
+	_, _ = fmt.Fprintf(g.out, "%s %s %q. Enter your 6-digit 2FA code: ", op, effect, profile)
 	line, err := g.readSecretLine()
 	if err != nil {
 		return &errs.Error{Op: "gate", Code: errs.CodeUser, Cause: err, Hint: "could not read 2FA code"}

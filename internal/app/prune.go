@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/nixrajput/siphon/internal/audit"
@@ -46,31 +47,16 @@ type PruneResult struct {
 // are removed before the base, so an interrupted prune leaves at worst a
 // complete shorter chain — never a base missing under a surviving incremental.
 func Prune(ctx context.Context, d Deps, opt PruneOpts) (*PruneResult, error) {
-	done, err := guardedOp(ctx, d, audit.OpPrune, opt.Profile, "")
+	// Plan before the guard: a prune of all profiles must ask the gate about each one that loses dumps.
+	plan, planErr := planPrune(ctx, d, opt)
+	done, err := guardedOp(ctx, d, audit.OpPrune, opt.Profile, "", pruneAccess(opt, plan)...)
 	if err != nil {
 		return nil, err
 	}
-	var retErr error
-	defer func() { done(retErr) }()
-
-	all, err := d.Dumps.List(ctx)
-	if err != nil {
-		retErr = err
-		return nil, err
+	defer func() { done(planErr) }()
+	if planErr != nil {
+		return nil, planErr
 	}
-	// Scope to the requested profile before grouping, so chains and the plan
-	// reflect only this profile's backups.
-	if opt.Profile != "" {
-		filtered := make([]dumps.Meta, 0, len(all))
-		for _, m := range all {
-			if m.Profile == opt.Profile {
-				filtered = append(filtered, m)
-			}
-		}
-		all = filtered
-	}
-
-	plan := dumps.Plan(dumps.GroupChains(all), opt.Policy, time.Now())
 
 	result := &PruneResult{Profile: opt.Profile, Apply: opt.Apply}
 	for _, ch := range plan.Keep {
@@ -84,6 +70,45 @@ func Prune(ctx context.Context, d Deps, opt PruneOpts) (*PruneResult, error) {
 		result.Outcomes = append(result.Outcomes, oc)
 	}
 	return result, nil
+}
+
+func planPrune(ctx context.Context, d Deps, opt PruneOpts) (dumps.RetentionPlan, error) {
+	all, err := d.Dumps.List(ctx)
+	if err != nil {
+		return dumps.RetentionPlan{}, err
+	}
+	// Scope to the requested profile before grouping, so chains and the plan
+	// reflect only this profile's backups.
+	if opt.Profile != "" {
+		filtered := make([]dumps.Meta, 0, len(all))
+		for _, m := range all {
+			if m.Profile == opt.Profile {
+				filtered = append(filtered, m)
+			}
+		}
+		all = filtered
+	}
+	return dumps.Plan(dumps.GroupChains(all), opt.Policy, time.Now()), nil
+}
+
+func pruneAccess(opt PruneOpts, plan dumps.RetentionPlan) []access {
+	switch {
+	case opt.Profile != "" && opt.Apply:
+		return []access{{EffectDeletesDumps, opt.Profile}}
+	case opt.Profile != "":
+		return []access{{EffectReads, opt.Profile}}
+	case !opt.Apply:
+		return nil
+	}
+	var uses []access
+	for _, ch := range plan.Prune {
+		for _, m := range ch.Members {
+			if u := (access{EffectDeletesDumps, m.Profile}); !slices.Contains(uses, u) {
+				uses = append(uses, u)
+			}
+		}
+	}
+	return uses
 }
 
 // applyChainDeletion deletes a pruned chain's members leaf-inward (incrementals

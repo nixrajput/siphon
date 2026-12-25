@@ -61,7 +61,8 @@ func Sync(parent context.Context, d Deps, opt SyncOpts) (<-chan jobs.Event, stri
 
 	// Guard BEFORE routing to the cross-engine path, so every non-CDC sync
 	// variant (native and cross-engine — both destructive) is gated and audited.
-	done, err := guardedOp(parent, d, audit.OpSync, opt.From, opt.To)
+	done, err := guardedOp(parent, d, audit.OpSync, opt.From, opt.To,
+		access{EffectReads, opt.From}, access{EffectOverwrites, opt.To})
 	if err != nil {
 		return nil, "", err
 	}

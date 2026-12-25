@@ -43,8 +43,17 @@ type Deps struct {
 // Gate authorizes a destructive operation before it runs. A nil Gate allows
 // everything. Returning a non-nil error blocks the verb.
 type Gate interface {
-	Authorize(ctx context.Context, op audit.Op, profile string) error
+	Authorize(ctx context.Context, op audit.Op, effect Effect, profile string) error
 }
+
+// Effect is what a verb does to a profile, worded for the gate's prompt.
+type Effect string
+
+const (
+	EffectReads        Effect = "reads"
+	EffectOverwrites   Effect = "overwrites"
+	EffectDeletesDumps Effect = "deletes dumps of"
+)
 
 // DriverGetter is satisfied by internal/driver.Get. Wrapped to allow mocking.
 type DriverGetter interface {
@@ -78,7 +87,7 @@ func Backup(parent context.Context, d Deps, opt BackupOpts) (<-chan jobs.Event, 
 	}
 	// Gate (2FA/confirmation) runs synchronously at launch — a block aborts
 	// before the job starts. The audit record is finalized when the job ends.
-	done, err := guardedOp(parent, d, audit.OpBackup, opt.Profile, "")
+	done, err := guardedOp(parent, d, audit.OpBackup, opt.Profile, "", access{EffectReads, opt.Profile})
 	if err != nil {
 		return nil, "", err
 	}

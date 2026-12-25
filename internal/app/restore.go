@@ -48,7 +48,7 @@ func Restore(parent context.Context, d Deps, opt RestoreOpts) (<-chan jobs.Event
 			return nil, "", err
 		}
 	}
-	done, err := guardedOp(parent, d, audit.OpRestore, opt.Profile, opt.DumpID)
+	done, err := guardedOp(parent, d, audit.OpRestore, opt.Profile, opt.DumpID, access{EffectOverwrites, opt.Profile})
 	if err != nil {
 		return nil, "", err
 	}
