@@ -105,11 +105,12 @@ func buildDSN(p driver.Profile) string {
 const systemRoots = " sslrootcert=system"
 
 // toolDSN is buildDSN for pg_dump and pg_restore. A conninfo sslmode wins over
-// PGSSLMODE and a service file. A profile without an sslmode leaves both in force.
+// PGSSLMODE and a service file. "prefer" guarantees nothing and is the default of
+// profile add, so it stays out: a stronger PGSSLMODE must not lose against it.
 func toolDSN(p driver.Profile) string {
 	dsn := buildDSN(p)
-	if p.SSLMode == "" {
-		return strings.TrimSpace(strings.TrimSuffix(dsn, kv("sslmode", defaultSSL(""))))
+	if defaultSSL(p.SSLMode) == "prefer" {
+		return strings.TrimSpace(strings.TrimSuffix(dsn, "sslmode=prefer"))
 	}
 	// Without a root certificate file, pgx uses the system store, but libpq fails.
 	if cfg, err := parseConfig(p); err == nil && p.SSLMode == "verify-full" && cfg.TLSConfig != nil && cfg.TLSConfig.RootCAs == nil {

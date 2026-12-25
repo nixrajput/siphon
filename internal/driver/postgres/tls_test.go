@@ -57,7 +57,9 @@ func TestToolDSN(t *testing.T) {
 	const base = "host=h port=5432 user=u dbname=d"
 	cases := []struct{ mode, host, rootEnv, want string }{
 		{"", "h", "", base},
-		{"prefer", "h", "", base + " sslmode=prefer"},
+		{"prefer", "h", "", base}, // PGSSLMODE can ask for more
+		{"prefer", "h", "system", base},
+		{"disable", "h", "", base + " sslmode=disable"},
 		{"require", "h", "", base + " sslmode=require"},
 		{"verify-ca", "h", "", base + " sslmode=verify-ca"},
 		{"verify-full", "h", "", base + " sslmode=verify-full sslrootcert=system"},
