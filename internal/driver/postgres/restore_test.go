@@ -13,7 +13,7 @@ func TestBuildRestoreArgs_Defaults(t *testing.T) {
 		driver.RestoreOpts{},
 	)
 	want := []string{
-		"-h", "h", "-p", "5432", "-U", "u", "-d", "d",
+		"-d", "host=h port=5432 user=u dbname=d",
 		"--no-owner", "--no-acl", "--verbose",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -30,7 +30,7 @@ func TestBuildRestoreArgs_CleanAndTables(t *testing.T) {
 		},
 	)
 	want := []string{
-		"-h", "h", "-p", "5432", "-U", "u", "-d", "d",
+		"-d", "host=h port=5432 user=u dbname=d",
 		"--no-owner", "--no-acl", "--verbose",
 		"--clean", "--if-exists",
 		"-t", "users", "-t", "orders",

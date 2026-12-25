@@ -1,6 +1,7 @@
 package mysqlcommon
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -135,17 +136,14 @@ func BackupWith(ctx context.Context, binary string, p driver.Profile, opt driver
 	if err := checkDBName(binary+".backup", p.Database); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, binary, BuildDumpArgs(p, opt)...)
+	cmd := exec.CommandContext(ctx, binary, append(sslArgs(p.SSLMode, binary), BuildDumpArgs(p, opt)...)...)
 	cmd.Env = withMySQLPwd(os.Environ(), p.Password)
 	cmd.Stdout = w
-	// Discard stderr directly. StderrPipe + a drain goroutine would race with
-	// cmd.Wait() (Wait closes the pipe once the process exits). Phase F will
-	// wire stderr through progress parsing for all drivers; until then,
-	// discarding is safe.
-	cmd.Stderr = io.Discard
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
-		return toolErr(binary, binary+".backup", err)
+		return withTLSHint(toolErr(binary, binary+".backup", err), stderr.String())
 	}
 	return nil
 }
@@ -156,13 +154,14 @@ func RestoreWith(ctx context.Context, binary string, p driver.Profile, opt drive
 	if err := checkDBName(binary+".restore", p.Database); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, binary, BuildRestoreArgs(p, opt)...)
+	cmd := exec.CommandContext(ctx, binary, append(sslArgs(p.SSLMode, binary), BuildRestoreArgs(p, opt)...)...)
 	cmd.Env = withMySQLPwd(os.Environ(), p.Password)
 	cmd.Stdin = r
-	cmd.Stderr = io.Discard // don't leak client diagnostics to the user's terminal; Phase F captures these
+	var stderr bytes.Buffer // not shown to the user, except a TLS failure
+	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
-		return toolErr(binary, binary+".restore", err)
+		return withTLSHint(toolErr(binary, binary+".restore", err), stderr.String())
 	}
 	return nil
 }
@@ -189,6 +188,20 @@ func toolErr(binary, op string, err error) *errs.Error {
 		}
 	}
 	return &errs.Error{Op: op, Code: errs.CodeSystem, Cause: err}
+}
+
+// withTLSHint adds the tool's message when it is about TLS. A message about an SQL
+// statement has "at line" and can quote row data, so it stays out.
+func withTLSHint(e *errs.Error, stderr string) *errs.Error {
+	msg := strings.TrimSpace(stderr)
+	if !strings.Contains(strings.ToLower(msg), "ssl") || strings.Contains(msg, "at line") {
+		return e
+	}
+	if strings.Contains(msg, "CA certificate is required") {
+		msg += "; set ssl-ca to the CA certificate file in the [client] section of ~/.my.cnf"
+	}
+	e.Hint = msg
+	return e
 }
 
 // withMySQLPwd returns base with any pre-existing MYSQL_PWD entry removed and a

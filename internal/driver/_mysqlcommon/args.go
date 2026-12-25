@@ -48,9 +48,40 @@ func BuildRestoreArgs(p driver.Profile, _ driver.RestoreOpts) []string {
 	}
 }
 
-// NOTE: Profile.SSLMode is honored by the connect DSN (see dsn.go) but is NOT
-// yet propagated to the dump/restore CLI tools. The flag differs across forks —
-// MySQL's mysqldump uses --ssl-mode=<DISABLED|REQUIRED|VERIFY_CA|VERIFY_IDENTITY>
-// while MariaDB's mariadb-dump uses --ssl / --skip-ssl — so it needs per-fork
-// handling (and the dump tools' stderr surfaced so a rejected flag isn't opaque).
-// Tracked as a follow-up; see the PR #4 discussion.
+// sslArgs maps Profile.SSLMode to the TLS flags of each fork's tools. MySQL uses
+// --ssl-mode=<level>, and MariaDB uses --ssl / --skip-ssl.
+func sslArgs(sslMode, binary string) []string {
+	switch binary {
+	case "mysqlbinlog", "mysqldump", "mysql":
+		var level string
+		switch sslMode {
+		case "require":
+			level = "REQUIRED"
+		case "verify-ca":
+			level = "VERIFY_CA"
+		case "verify-full":
+			level = "VERIFY_IDENTITY"
+		default:
+			// Some systems install MariaDB's tool as mysqldump, and it rejects --ssl-mode.
+			// The tool's own default is PREFERRED, so leaving the flag out weakens nothing.
+			if binary != "mysqlbinlog" {
+				return nil
+			}
+			level = "PREFERRED"
+			if sslMode == "disable" {
+				level = "DISABLED"
+			}
+		}
+		return []string{"--ssl-mode=" + level}
+	case "mariadb-binlog", "mariadb-dump", "mariadb":
+		switch sslMode {
+		case "require", "verify-ca", "verify-full":
+			// --ssl alone falls back to plain text before MariaDB 11.4. siphon's own
+			// connection also verifies the certificate for all three modes (see tlsParam).
+			return []string{"--ssl", "--ssl-verify-server-cert"}
+		case "disable":
+			return []string{"--skip-ssl"}
+		}
+	}
+	return nil // PREFERRED/empty: omit, use the tool's default
+}

@@ -100,6 +100,24 @@ func buildDSN(p driver.Profile) string {
 	return strings.Join(parts, " ")
 }
 
+// systemRoots makes libpq 16 and newer check the certificate against the system
+// store. Older versions refuse the connection.
+const systemRoots = " sslrootcert=system"
+
+// toolDSN is buildDSN for pg_dump and pg_restore. A conninfo sslmode wins over
+// PGSSLMODE and a service file. A profile without an sslmode leaves both in force.
+func toolDSN(p driver.Profile) string {
+	dsn := buildDSN(p)
+	if p.SSLMode == "" {
+		return strings.TrimSpace(strings.TrimSuffix(dsn, kv("sslmode", defaultSSL(""))))
+	}
+	// Without a root certificate file, pgx uses the system store, but libpq fails.
+	if cfg, err := parseConfig(p); err == nil && p.SSLMode == "verify-full" && cfg.TLSConfig != nil && cfg.TLSConfig.RootCAs == nil {
+		dsn += systemRoots
+	}
+	return dsn
+}
+
 // kv formats one libpq keyword DSN pair. Values containing spaces, quotes, or
 // backslashes must be single-quoted with ' and \ escaped (per libpq rules),
 // otherwise a value like "p@ss word" would be split across tokens and misparse.

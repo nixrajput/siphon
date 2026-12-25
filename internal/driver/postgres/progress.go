@@ -50,6 +50,6 @@ func extractAfter(s, key string) string {
 }
 
 // sentinel: parseProgress and extractAfter are defined but not yet wired into
-// backup.go (Phase B drains stderr to io.Discard). This prevents the linter
+// backup.go, which uses stderr only for the error text. This prevents the linter
 // from flagging them as unused until Phase F wires them in.
 var _ = parseProgress
