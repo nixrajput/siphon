@@ -57,11 +57,13 @@ func showAndExpand(key, s string) string {
 	return expand(key, string(showBraces([]byte(s))))
 }
 
-// mapScalars replaces every scalar value under n, but no mapping key, with fn's result.
+// mapScalars replaces every scalar value under n with fn's result. A mapping key only gets
+// its braces back, because it holds no reference.
 func mapScalars(n *yaml.Node, key string, fn func(key, s string) string) {
 	switch n.Kind {
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(n.Content); i += 2 {
+			n.Content[i].Value = string(showBraces([]byte(n.Content[i].Value)))
 			mapScalars(n.Content[i+1], n.Content[i].Value, fn)
 		}
 	case yaml.DocumentNode, yaml.SequenceNode:

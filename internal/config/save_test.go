@@ -253,3 +253,15 @@ func TestSave_AliasedProfile(t *testing.T) {
 		t.Errorf("err %v, profiles %+v", err, cfg.Profiles)
 	}
 }
+
+// Version 1.0.6 expanded a profile name. It is literal now, and the file must stay usable.
+func TestSave_ReferenceInAProfileName(t *testing.T) {
+	got := saveAfterChange(t, "profiles:\n  ${NAME}:\n    host: h\n")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Profiles["${NAME}"].Host != "h" || !strings.Contains(got, "${NAME}:") {
+		t.Errorf("profiles %+v, file:\n%s", cfg.Profiles, got)
+	}
+}
