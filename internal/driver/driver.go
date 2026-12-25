@@ -52,6 +52,12 @@ type ChangeStreamer interface {
 	StreamChanges(ctx context.Context, from canonical.Position, emit func(canonical.CanonicalChange) error) (canonical.Position, error)
 }
 
+// StreamSetupNoticer is an optional Conn capability: tell what the change stream will
+// create on the source, before it does, or "" if nothing is new.
+type StreamSetupNoticer interface {
+	StreamSetupNotice(ctx context.Context) (string, error)
+}
+
 // BasePositioner reports the engine's current change-stream position, captured
 // during a full backup so a later incremental knows where to resume from.
 //
@@ -60,6 +66,9 @@ type ChangeStreamer interface {
 // instead of the zero value, so the first incremental off a full base resumes
 // from base-end rather than silently starting at "now" (which would drop every
 // change committed between the base dump and the first incremental run).
+//
+// An error that wraps errs.ErrNoChangeStream means that the server can take full
+// backups only. app.Backup then stores the dump without a position.
 type BasePositioner interface {
 	CurrentPosition(ctx context.Context) (canonical.Position, error)
 }

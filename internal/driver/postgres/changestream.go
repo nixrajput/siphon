@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -41,14 +42,6 @@ var _ driver.ChangeStreamer = (*Conn)(nil)
 // is the normal stop signal and is NOT reported as an error — the final
 // Position reached is returned for envelope stamping / CDC state persistence.
 func (c *Conn) StreamChanges(ctx context.Context, from canonical.Position, emit func(canonical.CanonicalChange) error) (canonical.Position, error) {
-	return c.streamWithStop(ctx, from, 0, emit)
-}
-
-// streamWithStop is the shared pgoutput decode driver behind StreamChanges
-// (stopLSN==0, unbounded) and BackupIncremental (stopLSN!=0, bounded). It opens
-// the replication connection, ensures the slot, resolves the start LSN, starts
-// replication, and runs receiveLoop with the given stop bound.
-func (c *Conn) streamWithStop(ctx context.Context, from canonical.Position, stopLSN pglogrepl.LSN, emit func(canonical.CanonicalChange) error) (canonical.Position, error) {
 	if err := c.requireLogicalWAL(ctx); err != nil {
 		return canonical.Position{}, err
 	}
@@ -85,51 +78,26 @@ func (c *Conn) streamWithStop(ctx context.Context, from canonical.Position, stop
 		return canonical.Position{}, &errs.Error{Op: "postgres.stream", Code: errs.CodeSystem, Cause: err}
 	}
 
-	return receiveLoop(ctx, repl, startLSN, stopLSN, emit)
+	return receiveLoop(ctx, repl, startLSN, emit)
 }
 
 // receiveLoop runs the pgoutput receive/decode/ack cycle until ctx is cancelled
 // or emit returns an error. It returns the final committed LSN as a Position.
 //
-// stopLSN bounds a BOUNDED (incremental) capture: when non-zero, the loop returns
-// cleanly once the client position reaches or passes it — but only at a message
-// boundary AFTER all changes up to that point have been decoded and emitted, so
-// the bound never truncates a change that committed at or before stopLSN. A zero
-// stopLSN means unbounded (CDC): stream until ctx cancel.
-func receiveLoop(ctx context.Context, repl *pgconn.PgConn, startLSN, stopLSN pglogrepl.LSN, emit func(canonical.CanonicalChange) error) (canonical.Position, error) {
+// The position moves only at a commit, to the end of that transaction. The server
+// skips what committed before the position, so it must never be ahead of the stream.
+func receiveLoop(ctx context.Context, repl *pgconn.PgConn, startLSN pglogrepl.LSN, emit func(canonical.CanonicalChange) error) (canonical.Position, error) {
 	relations := map[uint32]*pglogrepl.RelationMessage{}
 	typeMap := pgtype.NewMap()
 	clientXLogPos := startLSN
-	var serverWALEnd pglogrepl.LSN // server's reported WAL end, from keepalives
 	nextDeadline := time.Now().Add(standbyInterval)
 
 	finalPos := func() canonical.Position { return canonical.Position{LSN: clientXLogPos.String()} }
 
 	for {
-		// ctx cancel is the normal bounded/unbounded stop signal: ack the last
+		// ctx cancel is the normal stop signal: ack the last
 		// LSN best-effort and return cleanly.
 		if ctx.Err() != nil {
-			_ = pglogrepl.SendStandbyStatusUpdate(context.Background(), repl,
-				pglogrepl.StandbyStatusUpdate{WALWritePosition: clientXLogPos})
-			return finalPos(), nil
-		}
-
-		// Bounded (incremental) stop. Two distinct conditions, both safe:
-		//   1. clientXLogPos >= stopLSN — we have DECODED past the bound. Every
-		//      change at or before stopLSN was emitted (clientXLogPos advances
-		//      only after decodeWALData).
-		//   2. serverWALEnd >= stopLSN — the server's keepalive reports its WAL end
-		//      has reached the bound. pgoutput delivers XLogData BEFORE the
-		//      keepalive that covers its LSN, so every change <= stopLSN has already
-		//      been decoded and emitted; the remaining gap to stopLSN is WAL with no
-		//      decodable row change (commit-record tails, padding). This is the
-		//      catch-up path: without it a stopLSN pointing just past the last
-		//      decodable record would never be reached by clientXLogPos and the loop
-		//      would spin on keepalives forever.
-		// Crucially, serverWALEnd is tracked SEPARATELY from clientXLogPos so the
-		// keepalive cannot prematurely satisfy condition 1 before the changes are
-		// decoded (that was a data-loss bug).
-		if stopLSN != 0 && (clientXLogPos >= stopLSN || serverWALEnd >= stopLSN) {
 			_ = pglogrepl.SendStandbyStatusUpdate(context.Background(), repl,
 				pglogrepl.StandbyStatusUpdate{WALWritePosition: clientXLogPos})
 			return finalPos(), nil
@@ -176,14 +144,6 @@ func receiveLoop(ctx context.Context, repl *pgconn.PgConn, startLSN, stopLSN pgl
 			if err != nil {
 				return finalPos(), &errs.Error{Op: "postgres.stream", Code: errs.CodeSystem, Cause: err}
 			}
-			// Record the server's WAL end for catch-up detection ONLY — never feed
-			// it into clientXLogPos. clientXLogPos is "data this client has decoded"
-			// and advances solely after decodeWALData (XLogData case below); using
-			// ServerWALEnd there would let a keepalive satisfy the bounded stop
-			// before the changes at that LSN were emitted (a data-loss bug).
-			if pkm.ServerWALEnd > serverWALEnd {
-				serverWALEnd = pkm.ServerWALEnd
-			}
 			if pkm.ReplyRequested {
 				nextDeadline = time.Time{} // force an immediate ack next iteration
 			}
@@ -196,9 +156,14 @@ func receiveLoop(ctx context.Context, repl *pgconn.PgConn, startLSN, stopLSN pgl
 			if err := decodeWALData(xld.WALData, relations, typeMap, emit); err != nil {
 				return finalPos(), err
 			}
-			end := xld.WALStart + pglogrepl.LSN(len(xld.WALData))
-			if end > clientXLogPos {
-				clientXLogPos = end
+			if len(xld.WALData) > 0 && pglogrepl.MessageType(xld.WALData[0]) == pglogrepl.MessageTypeCommit {
+				var commit pglogrepl.CommitMessage
+				if err := commit.Decode(xld.WALData[1:]); err != nil {
+					return finalPos(), &errs.Error{Op: "postgres.stream", Code: errs.CodeSystem, Cause: err}
+				}
+				if commit.TransactionEndLSN > clientXLogPos {
+					clientXLogPos = commit.TransactionEndLSN
+				}
 			}
 		}
 	}
@@ -355,7 +320,8 @@ func (c *Conn) requireLogicalWAL(ctx context.Context) error {
 			Op:    "postgres.stream",
 			Code:  errs.CodeUser,
 			Cause: errors.New("wal_level is " + level),
-			Hint:  "set wal_level = logical in postgresql.conf and restart the server",
+			Hint: "cdc needs wal_level = logical and a server restart. " +
+				"It then keeps a replication slot that can fill the disk of the server, see docs/CDC.md",
 		}
 	}
 	return nil
@@ -413,11 +379,8 @@ func ensureLogicalSlot(ctx context.Context, repl *pgconn.PgConn) (string, error)
 // publication and logical slot exist, and returns the slot's consistent point
 // (empty when the slot already existed).
 //
-// This is the slot-establishment primitive used to anchor WAL retention BEFORE
-// a workload runs: a logical slot only retains and decodes WAL produced after
-// its own creation, so the slot must exist before the changes a later
-// incremental or CDC run wants to capture. CurrentPosition calls this so a base
-// backup leaves the slot in place, and the changes that follow are retained.
+// A logical slot only retains and decodes WAL produced after its own creation, so
+// CurrentPosition calls this before the first snapshot of cdc.
 func (c *Conn) establishLogicalSlot(ctx context.Context) (string, error) {
 	if err := c.requireLogicalWAL(ctx); err != nil {
 		return "", err
@@ -430,8 +393,8 @@ func (c *Conn) establishLogicalSlot(ctx context.Context) (string, error) {
 		return "", &errs.Error{
 			Op:    "postgres.stream",
 			Code:  errs.CodeSystem,
-			Cause: errs.ErrConnectionFailed,
-			Hint:  "logical replication connect: " + err.Error(),
+			Cause: fmt.Errorf("%w: %w", errs.ErrConnectionFailed, err),
+			Hint:  "logical replication connect",
 		}
 	}
 	defer func() { _ = repl.Close(context.Background()) }()
@@ -471,4 +434,56 @@ func (c *Conn) connectReplication(ctx context.Context) (*pgconn.PgConn, error) {
 	}
 	cfg.RuntimeParams["replication"] = "database"
 	return pgconn.ConnectConfig(ctx, &cfg.Config)
+}
+
+var _ driver.BasePositioner = (*Conn)(nil)
+
+// CurrentPosition returns the position from which cdc follows its first snapshot. It
+// creates the publication and the slot if they do not exist. The start point of a new
+// slot is the exact position from which the server keeps every change.
+func (c *Conn) CurrentPosition(ctx context.Context) (canonical.Position, error) {
+	consistent, err := c.establishLogicalSlot(ctx)
+	if err != nil {
+		return canonical.Position{}, err
+	}
+	if consistent != "" {
+		return canonical.Position{LSN: consistent}, nil
+	}
+	var lsn string
+	if err := c.db.QueryRowContext(ctx, "SELECT pg_current_wal_lsn()::text").Scan(&lsn); err != nil {
+		return canonical.Position{}, &errs.Error{Op: "postgres.current_position", Code: errs.CodeSystem, Cause: err}
+	}
+	return canonical.Position{LSN: lsn}, nil
+}
+
+var _ driver.StreamSetupNoticer = (*Conn)(nil)
+
+// StreamSetupNotice tells what a change stream is about to create in the source
+// database, or "" if it exists. It fails if the stream cannot start there.
+func (c *Conn) StreamSetupNotice(ctx context.Context) (string, error) {
+	if err := c.requireLogicalWAL(ctx); err != nil {
+		return "", err
+	}
+	var publication bool
+	var slotDatabase, database string
+	if err := c.db.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = $1),
+		       coalesce((SELECT database::text FROM pg_replication_slots WHERE slot_name = $2), ''),
+		       current_database()::text`, siphonPublication, siphonSlot).Scan(&publication, &slotDatabase, &database); err != nil {
+		return "", &errs.Error{Op: "postgres.stream", Code: errs.CodeSystem, Cause: err}
+	}
+	if slotDatabase != "" && slotDatabase != database {
+		return "", &errs.Error{
+			Op:    "postgres.stream",
+			Code:  errs.CodeUser,
+			Cause: fmt.Errorf("the replication slot %s belongs to the database %q", siphonSlot, slotDatabase),
+			Hint:  "siphon can follow only one database per PostgreSQL server, see docs/CDC.md",
+		}
+	}
+	if publication && slotDatabase != "" {
+		return "", nil
+	}
+	return "siphon creates the publication " + siphonPublication + " and the replication slot " + siphonSlot + " in the source database. " +
+		"PostgreSQL then refuses UPDATE and DELETE on every table without a primary key or replica identity, " +
+		"and keeps WAL that can fill the disk while cdc is stopped. To remove them, see docs/CDC.md", nil
 }

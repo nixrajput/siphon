@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.7]
+
+### Security
+
+- `siphon sync` and `siphon cdc` ask before they overwrite a protected target. A script needs one answer for each protected profile.
+- `siphon dumps prune --apply` without `--profile` asks before it deletes the dumps of a protected profile.
+- A profile whose `group` is not in `groups` cannot be overwritten or pruned until you correct the group. Commands that only read print a warning.
+- The dump and restore tools use the `sslmode` of the profile. `verify-ca` and `verify-full` can now need a CA file, see `docs/CONFIGURATION.md`.
+- For PostgreSQL, `PGSSLMODE` still counts for the tools if the profile has `prefer` or no `sslmode`. Every other value of the profile wins.
+- An unknown `sslmode` on MySQL or MariaDB stops with an error. Before, it silently meant `prefer`.
+
+### Changed
+
+- **Incremental backups of PostgreSQL are switched off**, because they can lose changes without an error. Treat existing PostgreSQL chains as incomplete, and take a new full backup.
+- A restore of an existing PostgreSQL chain still works and prints a warning.
+- A full PostgreSQL backup creates nothing on the server. Older versions left `siphon_logical` and `siphon_pub`, which can fill the disk and block `UPDATE` and `DELETE`. `docs/INCREMENTAL.md` says how to remove them.
+- `siphon cdc` says which publication and slot it creates on a PostgreSQL source, and what they do to it.
+- `siphon profile add` stores every value as you type it. For a reference to a password, use `env:VAR`, not `${VAR}`.
+- `password` and `totp_secret` no longer expand `$VAR` without braces. Write `${VAR}` or `env:VAR`.
+- A profile name no longer expands variables.
+- `PGSSLROOTCERT=system` works with `sslmode` `verify-full`, `prefer` or none. Other values stop with an error.
+
+### Fixed
+
+- Saving the config no longer changes a password that contains `$` or a `${VAR}` reference. **Check your stored passwords:** an earlier version can have damaged them.
+- A full backup works on PostgreSQL with the default `wal_level`, and on MySQL and MariaDB without a binlog.
+- `siphon cdc` on PostgreSQL no longer skips changes after a restart. If you restarted it with an older version, start it again from a new snapshot, see `docs/CDC.md`.
+- The dashboard no longer hangs on a protected profile. It shows the command to run in a terminal.
+- A failed PostgreSQL backup shows the message of `pg_dump`.
+
+### Known problems
+
+- Incremental backups of MySQL and MariaDB are experimental. They can miss a change that was written while the full backup ran. For data that matters, make full backups.
+- They can also miss changes after a binlog reset or on a replaced server. Take a new full backup first.
+- They can stop with "binlog stream ended". siphon then stores nothing.
+
 ## [1.0.6]
 
 ### Changed

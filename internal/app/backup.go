@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"os"
 	"time"
@@ -43,8 +44,17 @@ type Deps struct {
 // Gate authorizes a destructive operation before it runs. A nil Gate allows
 // everything. Returning a non-nil error blocks the verb.
 type Gate interface {
-	Authorize(ctx context.Context, op audit.Op, profile string) error
+	Authorize(ctx context.Context, op audit.Op, effect Effect, profile string) error
 }
+
+// Effect is what a verb does to a profile, worded for the gate's prompt.
+type Effect string
+
+const (
+	EffectReads        Effect = "reads"
+	EffectOverwrites   Effect = "overwrites"
+	EffectDeletesDumps Effect = "deletes dumps of"
+)
 
 // DriverGetter is satisfied by internal/driver.Get. Wrapped to allow mocking.
 type DriverGetter interface {
@@ -76,9 +86,17 @@ func Backup(parent context.Context, d Deps, opt BackupOpts) (<-chan jobs.Event, 
 	if err != nil {
 		return nil, "", err
 	}
+	if opt.Incremental && !drv.Capabilities().Incremental {
+		return nil, "", &errs.Error{
+			Op:   "backup",
+			Code: errs.CodeUser,
+			Hint: "incremental backups of a " + resolved.Driver + " database are switched off in this version, " +
+				"because they can lose changes. Make a full backup instead.",
+		}
+	}
 	// Gate (2FA/confirmation) runs synchronously at launch — a block aborts
 	// before the job starts. The audit record is finalized when the job ends.
-	done, err := guardedOp(parent, d, audit.OpBackup, opt.Profile, "")
+	done, err := guardedOp(parent, d, audit.OpBackup, opt.Profile, "", access{EffectReads, opt.Profile})
 	if err != nil {
 		return nil, "", err
 	}
@@ -149,12 +167,15 @@ func Backup(parent context.Context, d Deps, opt BackupOpts) (<-chan jobs.Event, 
 			}
 
 			// Capture the base position now (just after a consistent dump). Only
-			// drivers that support incremental implement BasePositioner; for the
+			// drivers that support incremental backups need it; for the
 			// rest the envelope simply carries no position, as before.
 			var basePos canonical.Position
-			if bp, ok := conn.(driver.BasePositioner); ok {
+			if bp, ok := conn.(driver.BasePositioner); ok && drv.Capabilities().Incremental {
 				pos, posErr := bp.CurrentPosition(ctx)
-				if posErr != nil {
+				switch {
+				case errors.Is(posErr, errs.ErrNoChangeStream) && ctx.Err() == nil:
+					emit(jobs.Event{Phase: jobs.PhaseWarn, Message: "you can restore this dump, but it cannot be the base of an incremental backup: " + posErr.Error()})
+				case posErr != nil:
 					return posErr
 				}
 				basePos = pos
@@ -250,7 +271,8 @@ func runIncrementalBackup(ctx context.Context, d Deps, opt BackupOpts, resolved 
 		return &errs.Error{
 			Op:   "app.backup.incremental",
 			Code: errs.CodeUser,
-			Hint: "base dump " + opt.BaseID + " has no recorded change-stream position; take a fresh full backup and use that as --base",
+			Hint: "dump " + opt.BaseID + " cannot be the base of an incremental backup, because it has no change-stream position. " +
+				"Prepare the server as docs/INCREMENTAL.md describes, then take a full backup and use that as --base",
 		}
 	}
 

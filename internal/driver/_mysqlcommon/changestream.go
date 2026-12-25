@@ -66,7 +66,11 @@ func (c *Conn) streamChangesWithStop(ctx context.Context, from canonical.Positio
 	meta := newTableMetaCache(ctx, c)
 
 	since := BinlogPosition{File: from.BinlogFile, Position: from.BinlogPos}
-	args := append(binlogArgs(c.p, since, c.binlogBinary),
+	style, err := flagStyle(ctx, c.binlogBinary+".stream", c.binlogBinary, c.p.SSLMode)
+	if err != nil {
+		return canonical.Position{}, err
+	}
+	args := append(binlogArgs(c.p, since, style),
 		"--verbose", "--base64-output=DECODE-ROWS")
 	// binlogArgs places the starting binlog file last (positional); the flags
 	// above must precede it, so rebuild with the file kept last.

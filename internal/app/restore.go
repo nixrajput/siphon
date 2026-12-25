@@ -48,7 +48,7 @@ func Restore(parent context.Context, d Deps, opt RestoreOpts) (<-chan jobs.Event
 			return nil, "", err
 		}
 	}
-	done, err := guardedOp(parent, d, audit.OpRestore, opt.Profile, opt.DumpID)
+	done, err := guardedOp(parent, d, audit.OpRestore, opt.Profile, opt.DumpID, access{EffectOverwrites, opt.Profile})
 	if err != nil {
 		return nil, "", err
 	}
@@ -77,6 +77,10 @@ func Restore(parent context.Context, d Deps, opt RestoreOpts) (<-chan jobs.Event
 						Hint:  resolved.Driver + " cannot replay incremental change links",
 					}
 				}
+			}
+
+			if chainHasIncremental(chain) && !drv.Capabilities().Incremental {
+				emit(jobs.Event{Phase: jobs.PhaseWarn, Message: "this dump is part of an incremental chain, and changes can be missing from it. Compare the restored data with the source."})
 			}
 
 			for i, m := range chain {

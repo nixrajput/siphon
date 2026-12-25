@@ -242,7 +242,9 @@ func (h *fakeHandle) End(err error) { h.a.ended = append(h.a.ended, err) }
 // blockGate denies every operation.
 type blockGate struct{ err error }
 
-func (g blockGate) Authorize(_ context.Context, _ audit.Op, _ string) error { return g.err }
+func (g blockGate) Authorize(_ context.Context, _ audit.Op, _ Effect, _ string) error {
+	return g.err
+}
 
 func TestPrune_AuditsTheOperation(t *testing.T) {
 	store := newRecordingStore()
@@ -265,12 +267,12 @@ func TestPrune_AuditsTheOperation(t *testing.T) {
 func TestPrune_GateBlocksAndIsNotAudited(t *testing.T) {
 	store := newRecordingStore()
 	cat := dumps.New(store)
-	seedDump(t, cat, "a", "p", time.Now(), "", "")
+	seedDump(t, cat, "a", "p", time.Now().AddDate(0, 0, -40), "", "")
 	a := &fakeAuditor{}
 	denied := errors.New("2FA required")
 	deps := Deps{Dumps: cat, Runner: jobs.NewRunner(), Auditor: a, Gate: blockGate{err: denied}}
 
-	_, err := Prune(context.Background(), deps, PruneOpts{Policy: dumps.RetentionPolicy{KeepLast: 1}, Apply: true})
+	_, err := Prune(context.Background(), deps, PruneOpts{Policy: dumps.RetentionPolicy{MaxAge: time.Hour}, Apply: true})
 	if !errors.Is(err, denied) {
 		t.Fatalf("Prune err = %v, want the gate's denial", err)
 	}

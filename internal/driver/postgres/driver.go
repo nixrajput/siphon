@@ -25,7 +25,7 @@ func (Driver) Name() string { return "postgres" }
 
 func (Driver) Capabilities() driver.Capabilities {
 	return driver.Capabilities{
-		Incremental:        true, // Phase F: bounded change capture via logical decoding
+		Incremental:        false, // switched off: the change capture can miss rows, see docs/INCREMENTAL.md
 		NativeStream:       true,
 		PerTable:           true,
 		SchemaOnly:         true,
@@ -98,6 +98,25 @@ func buildDSN(p driver.Profile) string {
 	}
 	parts = append(parts, kv("sslmode", defaultSSL(p.SSLMode)))
 	return strings.Join(parts, " ")
+}
+
+// systemRoots makes libpq 16 and newer check the certificate against the system
+// store. Older versions refuse the connection.
+const systemRoots = " sslrootcert=system"
+
+// toolDSN is buildDSN for pg_dump and pg_restore. A conninfo sslmode wins over
+// PGSSLMODE and a service file. "prefer" guarantees nothing and is the default of
+// profile add, so it stays out: a stronger PGSSLMODE must not lose against it.
+func toolDSN(p driver.Profile) string {
+	dsn := buildDSN(p)
+	if defaultSSL(p.SSLMode) == "prefer" {
+		return strings.TrimSpace(strings.TrimSuffix(dsn, "sslmode=prefer"))
+	}
+	// Without a root certificate file, pgx uses the system store, but libpq fails.
+	if cfg, err := parseConfig(p); err == nil && p.SSLMode == "verify-full" && cfg.TLSConfig != nil && cfg.TLSConfig.RootCAs == nil {
+		dsn += systemRoots
+	}
+	return dsn
 }
 
 // kv formats one libpq keyword DSN pair. Values containing spaces, quotes, or

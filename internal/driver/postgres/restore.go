@@ -1,11 +1,11 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"os"
 	"os/exec"
-	"strconv"
 
 	"github.com/nixrajput/siphon/internal/driver"
 )
@@ -15,20 +15,18 @@ func (c *Conn) Restore(ctx context.Context, opt driver.RestoreOpts, r io.Reader)
 	cmd := exec.CommandContext(ctx, "pg_restore", args...)
 	cmd.Env = append(os.Environ(), "PGPASSWORD="+c.p.Password)
 	cmd.Stdin = r
-	cmd.Stderr = os.Stderr // surface pg_restore diagnostics directly; Phase F captures these for structured progress
+	var stderr bytes.Buffer
+	cmd.Stderr = io.MultiWriter(os.Stderr, &stderr) // surface pg_restore diagnostics directly; Phase F captures these for structured progress
 
 	if err := cmd.Run(); err != nil {
-		return toolMissingOrSystemErr("postgres.restore", err)
+		return toolMissingOrSystemErr("postgres.restore", err, oldToolHint(stderr.String()))
 	}
 	return nil
 }
 
 func buildRestoreArgs(p driver.Profile, opt driver.RestoreOpts) []string {
 	args := []string{
-		"-h", p.Host,
-		"-p", strconv.Itoa(p.Port),
-		"-U", p.User,
-		"-d", p.Database,
+		"-d", toolDSN(p),
 		"--no-owner", "--no-acl",
 		"--verbose",
 	}

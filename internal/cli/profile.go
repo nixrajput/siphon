@@ -41,6 +41,7 @@ func profileListCmd() *cobra.Command {
 			for _, n := range deps.Profiles.List() {
 				p, _ := deps.Profiles.Get(n)
 				_, _ = fmt.Fprintf(c.OutOrStdout(), "%-20s %-10s %s\n", n, p.Driver, p.Host)
+				warnUnknownGroup(c, deps, n)
 			}
 			return nil
 		},
@@ -147,6 +148,7 @@ func profileShowCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			warnUnknownGroup(c, deps, args[0])
 			_, _ = fmt.Fprintf(c.OutOrStdout(), "driver:   %s\nhost:     %s\nport:     %d\nuser:     %s\ndatabase: %s\nsslmode:  %s\npassword: %s\n",
 				p.Driver, p.Host, p.Port, p.User, p.Database, p.SSLMode, maskSecret(p.Password))
 			return nil

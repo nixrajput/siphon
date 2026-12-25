@@ -62,12 +62,38 @@ profiles:
     password: env:PROD_DB_PASS   # a secret reference (see below)
     database: app_prod
     sslmode: require
-    group: critical              # optional; ties to a groups: entry
+    group: critical              # optional; must be a name from groups:
     retention: { … }             # optional per-profile override (replaces defaults)
     tunnel:                      # optional SSH bastion
       bastion: jump@bastion.example.com
       local_port: 15432          # defaults to the DB port
 ```
+
+### sslmode
+
+`disable`, `allow`, `prefer` (default), `require`, `verify-ca` or `verify-full`. It
+applies to siphon's own connection and to the dump and restore tools.
+
+**PostgreSQL.** If the profile has `prefer` or no `sslmode`, `pg_dump` and `pg_restore`
+follow `PGSSLMODE`, or use `prefer` if it is not set. Every other value of the profile
+wins over `PGSSLMODE`. siphon's own connection does not read `PGSSLMODE`.
+`PGSSLROOTCERT=system` works only with `verify-full`, `prefer` or no `sslmode`.
+
+| Root certificate | `verify-ca` | `verify-full` |
+| --- | --- | --- |
+| `PGSSLROOTCERT` or `~/.postgresql/root.crt` is a CA file | works | works |
+| none, so the system certificates apply | the tools stop with an error | works with client tools 16 or newer |
+
+**MySQL.** `mysqldump` and `mysql` need a CA file for `verify-ca` and `verify-full`. Set
+`ssl-ca` in the `[client]` section of `~/.my.cnf`. For `prefer` and `disable`, the tools
+keep their own default, which uses TLS when the server offers it. Some systems install
+MariaDB's `mysqldump` and `mysql` under the MySQL names. siphon then uses the MariaDB flags.
+If it cannot tell which tool it has, it stops. Set `driver: mariadb` if your tools are from
+MariaDB. `siphon cdc` and incremental backups also need `mysqlbinlog`. With MariaDB's version
+of that tool, `driver: mariadb` is always necessary.
+
+**MariaDB.** For `require`, `verify-ca` and `verify-full`, the tools check the server
+certificate and the host name, as siphon's own connection does.
 
 ## Secret references
 
@@ -80,6 +106,18 @@ runtime by scheme:
 | `keychain` | `keychain://prod-db` · `keychain://svc/acct` | OS credential store |
 | `awssm` | `awssm://prod/db#password` | AWS Secrets Manager (a `#key` selects a JSON field) |
 | *(none)* | `hunter2` | literal value — **don't commit this** |
+
+A value in the file can also hold an environment variable. siphon reads the variable
+when it loads the file, and never writes its value back.
+
+| Where | Reference | Literal |
+| --- | --- | --- |
+| `password`, `totp_secret` | `${VAR}` | every other `$`; write `$${VAR}` for a literal `${VAR}` |
+| all other values | `${VAR}` or `$VAR` | write `$$` for a literal `$` |
+
+`siphon profile add` stores each value as a literal and escapes it if necessary, so
+`--password '${VAR}'` stores those characters. To store a reference to a password, use
+`env:VAR`. Profile names and other keys cannot hold a reference.
 
 `keychain://` is always available; `awssm://` must be enabled under
 [`secrets`](#secrets). See [docs/OPS.md](OPS.md#secret-backends) for detail.
