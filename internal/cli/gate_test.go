@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/base32"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/nixrajput/siphon/internal/app"
 	"github.com/nixrajput/siphon/internal/audit"
 	"github.com/nixrajput/siphon/internal/config"
+	"github.com/nixrajput/siphon/internal/errs"
 	"github.com/nixrajput/siphon/internal/secrets"
 	"github.com/nixrajput/siphon/internal/twofactor"
 )
@@ -161,5 +163,26 @@ func TestUnknownGroup_CLI(t *testing.T) {
 	}
 	if _, err := run("sync", "local", "prod"); err == nil || !strings.Contains(err.Error(), "defines no groups") {
 		t.Errorf("sync into a profile with an unknown group: err = %v", err)
+	}
+}
+
+// The TUI owns the terminal, so its gate must answer without a prompt.
+func TestTUIGate(t *testing.T) {
+	cfg := gateCfg(config.GroupConfig{ConfirmDestructive: true})
+	cfg.Profiles["typo"] = config.ProfileConfig{Group: "Critical"}
+	var out strings.Builder
+	g := tuiGate{newPromptGate(cfg, nil, strings.NewReader("prod\n"), &out)}
+	ctx := context.Background()
+	if err := g.Authorize(ctx, audit.OpBackup, app.EffectReads, "prod"); !errors.Is(err, errs.ErrNeedsTerminal) {
+		t.Errorf("protected profile: err = %v; want ErrNeedsTerminal", err)
+	}
+	if err := g.Authorize(ctx, audit.OpRestore, app.EffectOverwrites, "typo"); err == nil {
+		t.Error("restore into a profile with an unknown group was allowed")
+	}
+	if err := g.Authorize(ctx, audit.OpRestore, app.EffectOverwrites, "sandbox"); err != nil {
+		t.Errorf("unprotected profile: %v", err)
+	}
+	if out.Len() != 0 {
+		t.Errorf("the gate wrote %q over the TUI", out.String())
 	}
 }

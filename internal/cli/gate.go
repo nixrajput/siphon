@@ -67,6 +67,18 @@ func (g *promptGate) Authorize(_ context.Context, op audit.Op, effect app.Effect
 	return nil
 }
 
+// tuiGate refuses what promptGate would ask. The TUI owns the terminal, so a prompt
+// stays invisible there and never gets its answer.
+type tuiGate struct{ *promptGate }
+
+func (g tuiGate) Authorize(_ context.Context, _ audit.Op, effect app.Effect, profile string) error {
+	grp, err := g.policy(effect, profile)
+	if err == nil && (grp.ConfirmDestructive || grp.Require2FA) {
+		err = &errs.Error{Op: "gate", Code: errs.CodeUser, Cause: errs.ErrNeedsTerminal, Hint: fmt.Sprintf("profile %q is protected", profile)}
+	}
+	return err
+}
+
 // policy returns the rules of profile's group. A group that the config does not define
 // stops every operation that changes something, because its protection is missing.
 func (g *promptGate) policy(effect app.Effect, profile string) (config.GroupConfig, error) {

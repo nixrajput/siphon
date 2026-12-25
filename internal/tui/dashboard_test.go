@@ -12,6 +12,7 @@ import (
 	"github.com/muesli/termenv"
 
 	"github.com/nixrajput/siphon/internal/app"
+	"github.com/nixrajput/siphon/internal/audit"
 	"github.com/nixrajput/siphon/internal/config"
 	"github.com/nixrajput/siphon/internal/dumps"
 	"github.com/nixrajput/siphon/internal/errs"
@@ -206,5 +207,43 @@ func TestDashboard_EscCancelsForm(t *testing.T) {
 				t.Fatal("Esc cancel returned a non-nil command; expected nil")
 			}
 		})
+	}
+}
+
+// needsTerminalGate stands for the gate that the CLI gives to the TUI.
+type needsTerminalGate struct{}
+
+func (needsTerminalGate) Authorize(context.Context, audit.Op, app.Effect, string) error {
+	return &errs.Error{Op: "gate", Code: errs.CodeUser, Cause: errs.ErrNeedsTerminal, Hint: "protected"}
+}
+
+func TestDashboard_ProtectedProfileShowsCommand(t *testing.T) {
+	cfg := &config.Config{Profiles: map[string]config.ProfileConfig{"my prod": {Driver: "postgres"}}}
+	deps := testDeps(t)
+	deps.Profiles = profile.New(cfg, secrets.NewResolver(secrets.Passthrough{}), func(*config.Config) error { return nil })
+	deps.Gate = needsTerminalGate{}
+	const id = "01MAPT226H3RCWHRHCATFYWE40"
+	if err := deps.Dumps.WriteMeta(context.Background(), &dumps.Meta{ID: id, Profile: "my prod"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name  string
+		setup func(*Dashboard)
+		want  string
+	}{
+		{"backup", func(d *Dashboard) {
+			d.formKind, d.backupRes = formBackup, &modals.BackupResult{Profile: "my prod"}
+		}, "siphon backup 'my prod'"},
+		{"restore", func(d *Dashboard) {
+			d.formKind, d.restoreRes = formRestore, &modals.RestoreResult{Profile: "my prod", DumpID: id, Clean: true}
+		}, "siphon restore " + id + " --profile 'my prod' --clean"},
+	} {
+		d := NewDashboard(deps)
+		d.width = 100
+		c.setup(&d)
+		out, _ := d.Update(d.dispatchForm()())
+		if view := out.(Dashboard).View(); !strings.Contains(view, c.want) {
+			t.Errorf("%s: view lacks %q; got:\n%s", c.name, c.want, view)
+		}
 	}
 }

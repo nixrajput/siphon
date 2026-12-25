@@ -19,6 +19,7 @@ var (
 	ErrNoChangeStream     = errors.New("no change stream available")
 	ErrMissingPrimaryKey  = errors.New("change has no primary key to target")
 	Err2FARequired        = errors.New("two-factor authentication required")
+	ErrNeedsTerminal      = errors.New("this profile needs a confirmation in a terminal")
 	ErrCancelled          = errors.New("cancelled by user")
 )
 

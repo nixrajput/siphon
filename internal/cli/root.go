@@ -44,6 +44,9 @@ func NewRoot(out, err io.Writer) *cobra.Command {
 				if depErr != nil {
 					return depErr
 				}
+				gate := *deps.Gate.(*promptGate)
+				gate.out = io.Discard // a warning would draw over the TUI
+				deps.Gate = tuiGate{&gate}
 				return tui.Run(deps)
 			}
 			return c.Help()
