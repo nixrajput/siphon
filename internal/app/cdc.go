@@ -191,6 +191,9 @@ func RunCDC(parent context.Context, d Deps, opt SyncOpts) (<-chan jobs.Event, st
 				if err != nil {
 					return err
 				}
+				if from.Notice != "" {
+					emit(jobs.Event{Phase: jobs.PhaseWarn, Message: from.Notice})
+				}
 				if snapErr := cdcSnapshot(ctx, srcConn, dstXfer, src.Driver, opt.Tables); snapErr != nil {
 					return snapErr
 				}

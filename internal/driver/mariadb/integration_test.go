@@ -13,6 +13,7 @@ import (
 	"github.com/nixrajput/siphon/internal/driver"
 	mysqlcommon "github.com/nixrajput/siphon/internal/driver/_mysqlcommon"
 	drivertesting "github.com/nixrajput/siphon/internal/driver/_testing"
+	"github.com/nixrajput/siphon/internal/errs"
 )
 
 func startMariaDB(t *testing.T) (driver.Profile, func(), func() (*sql.DB, error)) {
@@ -81,4 +82,22 @@ func TestSuite_MariaDB(t *testing.T) {
 				return nil
 			},
 		})
+}
+
+// MariaDB writes no binlog by default.
+func TestCurrentPosition_NoBinlog(t *testing.T) {
+	prof, cleanup, _ := startMariaDB(t)
+	defer cleanup()
+	conn, err := Driver{}.Connect(context.Background(), prof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pos := conn.(driver.BasePositioner)
+	if _, err := pos.CurrentPosition(context.Background()); !errors.Is(err, errs.ErrNoChangeStream) {
+		t.Errorf("err = %v; want ErrNoChangeStream", err)
+	}
+	_ = conn.Close()
+	if _, err := pos.CurrentPosition(context.Background()); err == nil || errors.Is(err, errs.ErrNoChangeStream) {
+		t.Errorf("closed connection: err = %v; want a plain error", err)
+	}
 }

@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -354,8 +355,9 @@ func (c *Conn) requireLogicalWAL(ctx context.Context) error {
 		return &errs.Error{
 			Op:    "postgres.stream",
 			Code:  errs.CodeUser,
-			Cause: errors.New("wal_level is " + level),
-			Hint:  "set wal_level = logical in postgresql.conf and restart the server",
+			Cause: fmt.Errorf("wal_level is %s: %w", level, errs.ErrNoChangeStream),
+			Hint: "incremental backups and cdc need wal_level = logical and a server restart. " +
+				"siphon then keeps a replication slot that can fill the disk of the server, see docs/INCREMENTAL.md",
 		}
 	}
 	return nil
@@ -430,8 +432,8 @@ func (c *Conn) establishLogicalSlot(ctx context.Context) (string, error) {
 		return "", &errs.Error{
 			Op:    "postgres.stream",
 			Code:  errs.CodeSystem,
-			Cause: errs.ErrConnectionFailed,
-			Hint:  "logical replication connect: " + err.Error(),
+			Cause: fmt.Errorf("%w: %w", errs.ErrConnectionFailed, err),
+			Hint:  "logical replication connect",
 		}
 	}
 	defer func() { _ = repl.Close(context.Background()) }()

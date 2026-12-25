@@ -4,9 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
+
+	gomysql "github.com/go-sql-driver/mysql"
 
 	"github.com/nixrajput/siphon/internal/canonical"
 	"github.com/nixrajput/siphon/internal/driver"
@@ -41,36 +44,51 @@ func (c *Conn) CaptureBinlogPosition(ctx context.Context) (BinlogPosition, error
 	// MariaDB) return the same first two columns (File, Position) but differ in
 	// trailing columns, so scan into a flexible set. We read File+Position via a
 	// columns-agnostic approach: fetch all columns, take the first two.
+	var err error
 	for _, q := range []string{"SHOW BINARY LOG STATUS", "SHOW MASTER STATUS"} {
-		pos, ok := tryBinlogStatus(ctx, c.db, q)
-		if ok {
+		var pos BinlogPosition
+		if pos, err = binlogStatus(ctx, c.db, q); err == nil {
 			return pos, nil
 		}
+		if e := (*gomysql.MySQLError)(nil); !errors.As(err, &e) || e.Number != 1064 {
+			break // not a syntax error, so the server knows the statement
+		}
+	}
+	// 1053 is a server shutdown and 1317 a cancelled query. Any other answer of the server
+	// means that it has no binlog or that the user may not read its position.
+	var myErr *gomysql.MySQLError
+	if errors.Is(err, errBinlogOff) || errors.As(err, &myErr) && myErr.Number != 1053 && myErr.Number != 1317 {
+		err = fmt.Errorf("%w: %w", errs.ErrNoChangeStream, err)
 	}
 	return BinlogPosition{}, &errs.Error{
 		Op:    "mysql.binlog_position",
 		Code:  errs.CodeSystem,
-		Cause: errors.New("could not read binlog position"),
-		Hint:  "ensure log_bin = ON and binlog_format = ROW on the source",
+		Cause: fmt.Errorf("could not read binlog position: %w", err),
+		Hint:  "incremental backups and cdc need log_bin = ON, binlog_format = ROW and a user with the REPLICATION CLIENT right (BINLOG MONITOR on MariaDB)",
 	}
 }
 
-// tryBinlogStatus runs a SHOW ... STATUS query and extracts File+Position from
+var errBinlogOff = errors.New("the server writes no binlog")
+
+// binlogStatus runs a SHOW ... STATUS query and extracts File+Position from
 // the first two columns, tolerating the differing trailing-column counts across
 // MySQL versions and MariaDB by scanning into []sql.RawBytes sized to the
 // actual column count.
-func tryBinlogStatus(ctx context.Context, db *sql.DB, query string) (BinlogPosition, bool) {
+func binlogStatus(ctx context.Context, db *sql.DB, query string) (BinlogPosition, error) {
 	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
-		return BinlogPosition{}, false
+		return BinlogPosition{}, err
 	}
 	defer func() { _ = rows.Close() }()
 	cols, err := rows.Columns()
-	if err != nil || len(cols) < 2 {
-		return BinlogPosition{}, false
+	if err != nil {
+		return BinlogPosition{}, err
 	}
-	if !rows.Next() {
-		return BinlogPosition{}, false
+	if !rows.Next() || len(cols) < 2 {
+		if err := rows.Err(); err != nil {
+			return BinlogPosition{}, err
+		}
+		return BinlogPosition{}, errBinlogOff
 	}
 	raw := make([]sql.RawBytes, len(cols))
 	scanArgs := make([]any, len(cols))
@@ -78,14 +96,17 @@ func tryBinlogStatus(ctx context.Context, db *sql.DB, query string) (BinlogPosit
 		scanArgs[i] = &raw[i]
 	}
 	if err := rows.Scan(scanArgs...); err != nil {
-		return BinlogPosition{}, false
+		return BinlogPosition{}, err
 	}
 	file := string(raw[0])
 	pos, err := strconv.ParseUint(string(raw[1]), 10, 64)
-	if err != nil || file == "" {
-		return BinlogPosition{}, false
+	if err != nil {
+		return BinlogPosition{}, err
 	}
-	return BinlogPosition{File: file, Position: pos}, true
+	if file == "" {
+		return BinlogPosition{}, errBinlogOff
+	}
+	return BinlogPosition{File: file, Position: pos}, nil
 }
 
 // ValidateBinlogFormat returns a CodeUser error if binlog_format != ROW.

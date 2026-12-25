@@ -60,6 +60,9 @@ type ChangeStreamer interface {
 // instead of the zero value, so the first incremental off a full base resumes
 // from base-end rather than silently starting at "now" (which would drop every
 // change committed between the base dump and the first incremental run).
+//
+// An error that wraps errs.ErrNoChangeStream means that the server can take full
+// backups only. app.Backup then stores the dump without a position.
 type BasePositioner interface {
 	CurrentPosition(ctx context.Context) (canonical.Position, error)
 }

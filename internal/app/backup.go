@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"os"
 	"time"
@@ -163,8 +164,13 @@ func Backup(parent context.Context, d Deps, opt BackupOpts) (<-chan jobs.Event, 
 			var basePos canonical.Position
 			if bp, ok := conn.(driver.BasePositioner); ok {
 				pos, posErr := bp.CurrentPosition(ctx)
-				if posErr != nil {
+				switch {
+				case errors.Is(posErr, errs.ErrNoChangeStream) && ctx.Err() == nil:
+					emit(jobs.Event{Phase: jobs.PhaseWarn, Message: "you can restore this dump, but it cannot be the base of an incremental backup: " + posErr.Error()})
+				case posErr != nil:
 					return posErr
+				case pos.Notice != "":
+					emit(jobs.Event{Phase: jobs.PhaseWarn, Message: pos.Notice})
 				}
 				basePos = pos
 			}
@@ -259,7 +265,8 @@ func runIncrementalBackup(ctx context.Context, d Deps, opt BackupOpts, resolved 
 		return &errs.Error{
 			Op:   "app.backup.incremental",
 			Code: errs.CodeUser,
-			Hint: "base dump " + opt.BaseID + " has no recorded change-stream position; take a fresh full backup and use that as --base",
+			Hint: "dump " + opt.BaseID + " cannot be the base of an incremental backup, because it has no change-stream position. " +
+				"Prepare the server as docs/INCREMENTAL.md describes, then take a full backup and use that as --base",
 		}
 	}
 

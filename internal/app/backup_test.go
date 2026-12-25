@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/nixrajput/siphon/internal/config"
 	"github.com/nixrajput/siphon/internal/driver"
 	"github.com/nixrajput/siphon/internal/dumps"
+	"github.com/nixrajput/siphon/internal/errs"
 	"github.com/nixrajput/siphon/internal/jobs"
 	"github.com/nixrajput/siphon/internal/profile"
 	"github.com/nixrajput/siphon/internal/secrets"
@@ -224,5 +226,85 @@ func TestBackup_DumpError_CleansTmpAndWritesNoCatalogEntry(t *testing.T) {
 		if strings.HasSuffix(name, ".dump") || strings.HasSuffix(name, ".dump.tmp") {
 			t.Fatalf("leftover artifact after failed backup: %s", filepath.Join(dir, name))
 		}
+	}
+}
+
+// noPosConn is a server that takes dumps but offers no change stream.
+type noPosConn struct {
+	fakeConn
+	err error
+}
+
+func (c *noPosConn) CurrentPosition(_ context.Context) (canonical.Position, error) {
+	return canonical.Position{}, c.err
+}
+
+func (c *noPosConn) BackupIncremental(_ context.Context, _ canonical.Position, _ io.Writer) (canonical.Position, error) {
+	return canonical.Position{}, errors.New("must not run")
+}
+
+func TestBackup_WithoutChangeStreamStoresTheDump(t *testing.T) {
+	run := func(posErr error, opt BackupOpts, d *Deps) ([]jobs.Event, []dumps.Meta) {
+		t.Helper()
+		if d.Dumps == nil {
+			*d = chainDeps(t, t.TempDir(), &noPosConn{fakeConn: fakeConn{payload: "data"}, err: posErr})
+		}
+		ch, _, err := Backup(context.Background(), *d, opt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var events []jobs.Event
+		for e := range ch {
+			events = append(events, e)
+		}
+		metas, err := d.Dumps.List(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return events, metas
+	}
+
+	var d Deps
+	noStream := &errs.Error{Op: "x", Cause: fmt.Errorf("wal_level is replica: %w", errs.ErrNoChangeStream)}
+	events, metas := run(noStream, BackupOpts{Profile: "test"}, &d)
+	if len(metas) != 1 {
+		t.Fatalf("%d dumps stored; want 1", len(metas))
+	}
+	var warnings []string
+	for _, e := range events {
+		if e.Phase == jobs.PhaseWarn {
+			warnings = append(warnings, e.Message)
+		}
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "wal_level is replica") || !strings.Contains(warnings[0], "incremental") {
+		t.Errorf("warnings = %q; want one with the reason", warnings)
+	}
+
+	events, metas = run(noStream, BackupOpts{Profile: "test", Incremental: true, BaseID: metas[0].ID}, &d)
+	last := events[len(events)-1]
+	if last.Err == nil || !strings.Contains(last.Err.Error(), "cannot be the base") || len(metas) != 1 {
+		t.Errorf("incremental: err = %v, %d dumps; want a refusal and 1 dump", last.Err, len(metas))
+	}
+
+	// Any other failure can hide a broken connection, so it stays an error.
+	d = Deps{}
+	events, metas = run(errors.New("connection reset by peer"), BackupOpts{Profile: "test"}, &d)
+	if events[len(events)-1].Err == nil || len(metas) != 0 {
+		t.Errorf("broken connection: last event %+v, %d dumps; want an error and no dump", events[len(events)-1], len(metas))
+	}
+}
+
+func TestBackup_ReportsTheNewSlot(t *testing.T) {
+	d := chainDeps(t, t.TempDir(), &posConn{pos: canonical.Position{LSN: "0/1", Notice: "created a slot"}})
+	ch, _, err := Backup(context.Background(), d, BackupOpts{Profile: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for e := range ch {
+		found = found || e.Phase == jobs.PhaseWarn && e.Message == "created a slot"
+	}
+	if !found {
+		t.Error("the notice did not reach the user")
 	}
 }
