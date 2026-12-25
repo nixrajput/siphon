@@ -28,8 +28,13 @@ import (
 // (wal_level=logical), the prerequisite for CDC StreamChanges.
 func startLogicalPG(t *testing.T) (host string, port int, cleanup func()) {
 	t.Helper()
+	return startLogicalPGImage(t, "postgres:16-alpine")
+}
+
+func startLogicalPGImage(t *testing.T, image string) (host string, port int, cleanup func()) {
+	t.Helper()
 	ctx := context.Background()
-	c, err := pgctr.Run(ctx, "postgres:16-alpine",
+	c, err := pgctr.Run(ctx, image,
 		pgctr.WithDatabase("test"),
 		pgctr.WithUsername("postgres"),
 		pgctr.WithPassword("postgres"),
@@ -54,7 +59,12 @@ func startLogicalPG(t *testing.T) (host string, port int, cleanup func()) {
 
 func openPG(t *testing.T, host string, port int) *sql.DB {
 	t.Helper()
-	dsn := fmt.Sprintf("host=%s port=%d user=postgres password=postgres dbname=test sslmode=disable", host, port)
+	return openPGDatabase(t, host, port, "test")
+}
+
+func openPGDatabase(t *testing.T, host string, port int, name string) *sql.DB {
+	t.Helper()
+	dsn := fmt.Sprintf("host=%s port=%d user=postgres password=postgres dbname=%s sslmode=disable", host, port, name)
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
 		t.Fatalf("open postgres: %v", err)

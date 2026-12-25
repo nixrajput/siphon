@@ -106,12 +106,21 @@ func receiveLoop(ctx context.Context, repl *pgconn.PgConn, startLSN, stopLSN pgl
 
 	finalPos := func() canonical.Position { return canonical.Position{LSN: clientXLogPos.String()} }
 
+	// The server drops what the client acknowledges. An incremental dump is not stored
+	// yet, so acknowledge only its base. The next incremental acknowledges this one.
+	ackPos := func() pglogrepl.LSN {
+		if stopLSN != 0 {
+			return startLSN
+		}
+		return clientXLogPos
+	}
+
 	for {
 		// ctx cancel is the normal bounded/unbounded stop signal: ack the last
 		// LSN best-effort and return cleanly.
 		if ctx.Err() != nil {
 			_ = pglogrepl.SendStandbyStatusUpdate(context.Background(), repl,
-				pglogrepl.StandbyStatusUpdate{WALWritePosition: clientXLogPos})
+				pglogrepl.StandbyStatusUpdate{WALWritePosition: ackPos()})
 			return finalPos(), nil
 		}
 
@@ -132,13 +141,13 @@ func receiveLoop(ctx context.Context, repl *pgconn.PgConn, startLSN, stopLSN pgl
 		// decoded (that was a data-loss bug).
 		if stopLSN != 0 && (clientXLogPos >= stopLSN || serverWALEnd >= stopLSN) {
 			_ = pglogrepl.SendStandbyStatusUpdate(context.Background(), repl,
-				pglogrepl.StandbyStatusUpdate{WALWritePosition: clientXLogPos})
+				pglogrepl.StandbyStatusUpdate{WALWritePosition: ackPos()})
 			return finalPos(), nil
 		}
 
 		if time.Now().After(nextDeadline) {
 			if err := pglogrepl.SendStandbyStatusUpdate(ctx, repl,
-				pglogrepl.StandbyStatusUpdate{WALWritePosition: clientXLogPos}); err != nil {
+				pglogrepl.StandbyStatusUpdate{WALWritePosition: ackPos()}); err != nil {
 				return finalPos(), &errs.Error{Op: "postgres.stream", Code: errs.CodeSystem, Cause: err}
 			}
 			nextDeadline = time.Now().Add(standbyInterval)

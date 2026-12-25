@@ -66,7 +66,7 @@ func TestCurrentPosition_LogicalServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = admin.BackupIncremental(ctx, pos, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "take a full backup") {
+	if err == nil || !strings.Contains(err.Error(), "take a new full backup") {
 		t.Errorf("incremental after the slot was dropped: err = %v; want a refusal", err)
 	}
 	var slots int

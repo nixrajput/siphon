@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -50,11 +51,68 @@ func (c *Conn) CurrentPosition(ctx context.Context) (canonical.Position, error) 
 		// from which it retains every subsequent change.
 		return canonical.Position{LSN: consistent, Notice: slotNotice}, nil
 	}
+	if _, err := c.confirmedLSN(ctx); err != nil {
+		return canonical.Position{}, err
+	}
 	var lsn string
 	if err := c.db.QueryRowContext(ctx, "SELECT pg_current_wal_lsn()::text").Scan(&lsn); err != nil {
 		return canonical.Position{}, &errs.Error{Op: "postgres.current_position", Code: errs.CodeSystem, Cause: err}
 	}
 	return canonical.Position{LSN: lsn}, nil
+}
+
+// confirmedLSN returns the position up to which the slot has given its changes away.
+// All databases of a server share the slot name, but a slot serves only one of them.
+func (c *Conn) confirmedLSN(ctx context.Context) (pglogrepl.LSN, error) {
+	var database, current, confirmed string
+	err := c.db.QueryRowContext(ctx,
+		`SELECT coalesce(database, ''), current_database(), coalesce(confirmed_flush_lsn::text, '')
+		 FROM pg_replication_slots WHERE slot_name = $1`, siphonSlot).Scan(&database, &current, &confirmed)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return 0, &errs.Error{
+			Op:    "postgres.slot",
+			Code:  errs.CodeUser,
+			Cause: errors.New("the replication slot " + siphonSlot + " does not exist, so the server did not keep the changes since the base"),
+			Hint:  "take a new full backup and use that as --base",
+		}
+	case err != nil:
+		return 0, &errs.Error{Op: "postgres.slot", Code: errs.CodeSystem, Cause: err}
+	case database != current:
+		return 0, &errs.Error{
+			Op:    "postgres.slot",
+			Code:  errs.CodeUser,
+			Cause: fmt.Errorf("the replication slot %s belongs to the database %q: %w", siphonSlot, database, errs.ErrNoChangeStream),
+			Hint:  "siphon can take incremental backups of only one database per PostgreSQL server",
+		}
+	}
+	lsn, err := pglogrepl.ParseLSN(confirmed)
+	if err != nil {
+		return 0, &errs.Error{Op: "postgres.slot", Code: errs.CodeSystem, Cause: err}
+	}
+	return lsn, nil
+}
+
+// requireChangesSince fails if the server no longer has every change after since. It
+// would send only the newer ones, without an error.
+func (c *Conn) requireChangesSince(ctx context.Context, since canonical.Position) error {
+	confirmed, err := c.confirmedLSN(ctx)
+	if err != nil {
+		return err
+	}
+	base, err := pglogrepl.ParseLSN(since.LSN)
+	if err != nil {
+		return &errs.Error{Op: "postgres.backup_incremental", Code: errs.CodeUser, Cause: err, Hint: "invalid position in the base dump"}
+	}
+	if confirmed > base {
+		return &errs.Error{
+			Op:    "postgres.backup_incremental",
+			Code:  errs.CodeUser,
+			Cause: errors.New("the base is too old: a later incremental backup or cdc used its changes, and the server no longer has them all"),
+			Hint:  "use the newest incremental backup of this database as --base, or take a new full backup",
+		}
+	}
+	return nil
 }
 
 // BackupIncremental captures the BOUNDED change set from `since` to the server's
@@ -80,26 +138,14 @@ func (c *Conn) CurrentPosition(ctx context.Context) (canonical.Position, error) 
 // This path is exercised against a live wal_level=logical server only in CI (see
 // incremental_integration_test.go); it is not validated locally (no Docker here).
 func (c *Conn) BackupIncremental(ctx context.Context, since canonical.Position, w io.Writer) (canonical.Position, error) {
+	if err := c.requireChangesSince(ctx, since); err != nil {
+		return canonical.Position{}, err
+	}
+
 	// Best-effort orphan-slot sweep before we (re)use the logical slot. A failure
 	// here must not abort the backup, so the count/err is logged-by-return only
 	// where the caller surfaces it; here we ignore a sweep error and proceed.
 	_, _ = c.SweepOrphanSlots(ctx)
-
-	// Streaming would create a missing slot, but a new slot has no older changes. The
-	// incremental would then miss them without an error.
-	var slotExists bool
-	if err := c.db.QueryRowContext(ctx,
-		"SELECT EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name = $1)", siphonSlot).Scan(&slotExists); err != nil {
-		return canonical.Position{}, &errs.Error{Op: "postgres.backup_incremental", Code: errs.CodeSystem, Cause: err}
-	}
-	if !slotExists {
-		return canonical.Position{}, &errs.Error{
-			Op:    "postgres.backup_incremental",
-			Code:  errs.CodeUser,
-			Cause: errors.New("the replication slot " + siphonSlot + " does not exist, so the server did not keep the changes since the base dump"),
-			Hint:  "take a full backup and use that as --base",
-		}
-	}
 
 	var endLSNText string
 	if err := c.db.QueryRowContext(ctx, "SELECT pg_current_wal_lsn()::text").Scan(&endLSNText); err != nil {
@@ -113,7 +159,12 @@ func (c *Conn) BackupIncremental(ctx context.Context, since canonical.Position, 
 	emit := func(ch canonical.CanonicalChange) error {
 		return canonical.WriteJSONL(w, ch)
 	}
-	return c.streamWithStop(ctx, since, stopLSN, emit)
+	end, err := c.streamWithStop(ctx, since, stopLSN, emit)
+	if err != nil {
+		return end, err
+	}
+	// Another run can have moved the slot between the first check and the stream.
+	return end, c.requireChangesSince(ctx, since)
 }
 
 // SweepOrphanSlots drops inactive siphon-owned PHYSICAL base slots and returns
