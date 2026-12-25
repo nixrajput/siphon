@@ -61,9 +61,9 @@ jobs:
           # Ubuntu's mariadb-client Conflicts with mysql-client-core, so it can't
           # co-install. Pull mariadb-dump/mariadb from MariaDB's official APT repo
           # (the repo's mariadb-client is built to coexist with MySQL's client).
-          # Pinned to the 2026-09-15 script. MariaDB lists its SHA-256 in its repository setup docs.
+          # Pinned to the 2026-12-01 script. MariaDB lists its SHA-256 in its repository setup docs.
           curl -fsSLo mariadb_repo_setup https://r.mariadb.com/downloads/mariadb_repo_setup
-          echo "b54c87edfe81b9837ef44a4a4f39383dd8df32776e6a18c0743a5d3ece044ac3  mariadb_repo_setup" | sha256sum -c -
+          echo "8481e29c97100ed53465c0444e35eba044085dd7cea9c20f2484d12e73528d16  mariadb_repo_setup" | sha256sum -c -
           # MaxScale has no repo for every new Ubuntu release (404 on 26.04), and CI needs only the client.
           sudo bash mariadb_repo_setup --skip-maxscale
           sudo apt-get update
