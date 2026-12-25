@@ -1,8 +1,8 @@
 name: Version Check
 
 # Every PR must bump the root VERSION file (plain "x.y.z"). A PR that changes
-# only the waived paths in the scope step below needs no bump. A release comes
-# from a manual v* tag push, not from a merge.
+# only the waived paths in the scope step below needs no bump. After the
+# merge, the `tag` job in ci.yml tags and releases a VERSION that has no tag yet.
 on:
   pull_request:
     branches: ["main"]
