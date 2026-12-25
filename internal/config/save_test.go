@@ -142,3 +142,59 @@ groups: {}
 		t.Error("the removed profile is still in the file")
 	}
 }
+
+// Version 1.0.6 replaced references before it parsed the YAML, so it accepted
+// ${VAR} without quotes in a flow map, where a brace is YAML syntax.
+func TestLoad_ReferencesInEveryYAMLForm(t *testing.T) {
+	t.Setenv("DBH", "h1")
+	t.Setenv("PW", "dummy{pw}, #1")
+	t.Setenv("DB_PORT", "6543")
+	t.Setenv("ON", "true")
+	t.Setenv("odd-name", "odd")
+	body := `defaults: {dump_dir: ${DBH}/x-${DBH}, jobs: ${DB_PORT}}
+groups: {g: {require_2fa: ${ON}, totp_secret: ${PW}}}
+x-list: [${DBH}, "${DBH}"]
+profiles:
+  flow: {driver: postgres, host: ${DBH}, port: ${DB_PORT}, password: ${PW}, database: '${DBH}'}
+  short: {host: $DBH, port: $DB_PORT, password: "${PW}"}
+  block:
+    host: ${odd-name}.${DBH}.example
+    user: |-
+      ${DBH}
+    database: >-
+      ${DBH}
+      x
+    port: ${DB_PORT} # was ${OLD}
+    password: ${PW}
+`
+	check := func(cfg *Config) {
+		t.Helper()
+		flow, short, block := cfg.Profiles["flow"], cfg.Profiles["short"], cfg.Profiles["block"]
+		for _, c := range []struct{ name, got, want string }{
+			{"dump_dir", cfg.Defaults.DumpDir, "h1/x-h1"},
+			{"totp_secret", cfg.Groups["g"].TOTPSecret, "dummy{pw}, #1"},
+			{"flow host", flow.Host, "h1"}, {"flow password", flow.Password, "dummy{pw}, #1"}, {"flow database", flow.Database, "h1"},
+			{"short host", short.Host, "h1"}, {"short password", short.Password, "dummy{pw}, #1"},
+			{"block host", block.Host, "odd.h1.example"}, {"block user", block.User, "h1"},
+			{"block database", block.Database, "h1 x"}, {"block password", block.Password, "dummy{pw}, #1"},
+		} {
+			if c.got != c.want {
+				t.Errorf("%s = %q; want %q", c.name, c.got, c.want)
+			}
+		}
+		if flow.Port != 6543 || short.Port != 6543 || block.Port != 6543 || cfg.Defaults.Jobs != 6543 || !cfg.Groups["g"].Require2FA {
+			t.Errorf("ports %d, %d, %d, jobs %d, require_2fa %v", flow.Port, short.Port, block.Port, cfg.Defaults.Jobs, cfg.Groups["g"].Require2FA)
+		}
+	}
+	got := saveAfterChange(t, body)
+	for _, want := range []string{"{driver: postgres, host: ${DBH}, port: ${DB_PORT}, password: ${PW}, database: '${DBH}'}", `[${DBH}, "${DBH}"]`, "# was ${OLD}"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("saved file lacks %q; got:\n%s", want, got)
+		}
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(cfg)
+}

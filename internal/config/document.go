@@ -12,9 +12,22 @@ import (
 // A setting may hold $VAR or ${VAR}, and $$ is a literal $. A secret may hold only
 // ${VAR}, and $${ is a literal ${. Any other $ in a secret is part of the password.
 var (
-	refPattern       = regexp.MustCompile(`\$\$|\$\{[A-Za-z_]\w*\}|\$[A-Za-z_]\w*`)
-	secretRefPattern = regexp.MustCompile(`\$\$\{|\$\{[A-Za-z_]\w*\}`)
+	refPattern       = regexp.MustCompile(`\$\$|\$\{[^{}\r\n]+\}|\$[A-Za-z_]\w*`)
+	secretRefPattern = regexp.MustCompile(`\$\$\{|\$\{[^{}\r\n]+\}`)
 )
+
+// A brace without quotes is YAML syntax inside a flow map or list. While siphon holds
+// the file as YAML nodes, two private-use characters stand for the braces of ${VAR}.
+var (
+	bracedRef = regexp.MustCompile(`\$\{([^{}\r\n]+)\}`)
+	hiddenRef = regexp.MustCompile("\\$\ue000([^{}\r\n]+?)\ue001")
+)
+
+func hideBraces(text []byte) []byte {
+	return bracedRef.ReplaceAll(text, []byte("$$\ue000${1}\ue001"))
+}
+
+func showBraces(text []byte) []byte { return hiddenRef.ReplaceAll(text, []byte("$${${1}}")) }
 
 func isSecretKey(key string) bool { return key == "password" || key == "totp_secret" }
 
@@ -37,6 +50,11 @@ func escape(key, s string) string {
 		return strings.ReplaceAll(s, "${", "$${")
 	}
 	return strings.ReplaceAll(s, "$", "$$")
+}
+
+// showAndExpand is expand for a value that hideBraces changed.
+func showAndExpand(key, s string) string {
+	return expand(key, string(showBraces([]byte(s))))
 }
 
 // mapScalars replaces every scalar value under n, but no mapping key, with fn's result.
@@ -62,7 +80,7 @@ func mapScalars(n *yaml.Node, key string, fn func(key, s string) string) {
 // child returns the value of key in the mapping n and its index, or nil and -1.
 func child(n *yaml.Node, key string) (*yaml.Node, int) {
 	for i := 0; i+1 < len(n.Content); i += 2 {
-		if n.Content[i].Value == key {
+		if string(showBraces([]byte(n.Content[i].Value))) == key {
 			return n.Content[i+1], i + 1
 		}
 	}

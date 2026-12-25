@@ -194,13 +194,14 @@ func Load() (*Config, error) {
 }
 
 func parse(raw []byte) (*Config, error) {
+	raw = hideBraces(raw)
 	var source, expanded yaml.Node
 	for _, n := range []*yaml.Node{&source, &expanded} {
 		if err := yaml.Unmarshal(raw, n); err != nil {
 			return nil, fmt.Errorf("yaml parse: %w", err)
 		}
 	}
-	mapScalars(&expanded, "", expand)
+	mapScalars(&expanded, "", showAndExpand)
 
 	cfg := &Config{
 		Profiles: map[string]ProfileConfig{},
@@ -273,6 +274,7 @@ func Save(cfg *Config) error {
 	if err != nil {
 		return fmt.Errorf("yaml marshal: %w", err)
 	}
+	body = showBraces(body)
 
 	// Read the result back before it replaces the file. A change can be impossible to
 	// write, for example the removal of a profile whose YAML anchor another one uses.
