@@ -95,8 +95,8 @@ brew install nixrajput/tap/siphon
 **Scoop (Windows):**
 
 ```powershell
-scoop bucket add siphon https://github.com/nixrajput/scoop-siphon
-scoop install siphon
+scoop bucket add nixrajput https://github.com/nixrajput/scoop-bucket
+scoop install nixrajput/siphon
 ```
 
 **Prebuilt binaries** for every OS/arch are attached to each [release](https://github.com/nixrajput/siphon/releases), with a `checksums.txt` and a cosign keyless signature. Verify provenance — pin the issuer **and** the signer identity, or a forged Fulcio cert would still pass:

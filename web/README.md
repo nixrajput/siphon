@@ -83,8 +83,10 @@ account-level actions before a `v1.0.0` release publishes everywhere:
       "Contents: Read and write", and add it as the `HOMEBREW_TAP_GITHUB_TOKEN`
       secret on this repo. Then a release updates
       `brew install nixrajput/tap/siphon`.
-- [ ] **Scoop bucket** — create `nixrajput/scoop-siphon`, add a PAT as
-      `SCOOP_TAP_GITHUB_TOKEN`.
+- [ ] **Scoop bucket** - the manifest goes to the shared public bucket
+      `nixrajput/scoop-bucket`. Create a fine-grained PAT for that repo only, with
+      "Contents: Read and write", and add it as the `SCOOP_TAP_GITHUB_TOKEN`
+      secret on this repo.
 - [ ] **Actions permissions** — ensure the repo's Actions can use
       `contents: write` + `id-token: write` (already requested in the workflow;
       org settings may need to allow it).

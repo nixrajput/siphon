@@ -95,13 +95,14 @@ homebrew_casks:
     description: "Sync any database, anywhere — backup, restore, and sync across engines."
     skip_upload: auto
 
-# Scoop bucket (Windows). Publishes to nixrajput/scoop-siphon via
-# SCOOP_TAP_GITHUB_TOKEN; same skip_upload: auto tolerance as brew.
+# Scoop bucket (Windows). Publishes to the shared bucket (nixrajput/scoop-bucket)
+# via SCOOP_TAP_GITHUB_TOKEN; same skip_upload: auto tolerance as brew. Keep the
+# manifest in the root: with a `bucket/` folder there, Scoop ignores the root.
 scoops:
   - name: siphon
     repository:
       owner: nixrajput
-      name: scoop-siphon
+      name: scoop-bucket
       token: "{{ .Env.SCOOP_TAP_GITHUB_TOKEN }}"
     homepage: "https://github.com/nixrajput/siphon"
     description: "Sync any database, anywhere — backup, restore, and sync across engines."
