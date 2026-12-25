@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Incremental backups of PostgreSQL are switched off**, because they can lose changes without an error. Treat existing PostgreSQL chains as incomplete, and take a new full backup.
+- A restore of an existing PostgreSQL chain still works and prints a warning.
+- A full PostgreSQL backup creates nothing on the server. Older versions left `siphon_logical` and `siphon_pub`, which can fill the disk and block `UPDATE` and `DELETE`. `docs/INCREMENTAL.md` says how to remove them.
+- `siphon cdc` says which publication and slot it creates on a PostgreSQL source, and what they do to it.
 - `siphon profile add` stores every value as you type it. For a reference to a password, use `env:VAR`, not `${VAR}`.
 - `password` and `totp_secret` no longer expand `$VAR` without braces. Write `${VAR}` or `env:VAR`.
 - A profile name no longer expands variables.
@@ -28,19 +32,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Saving the config no longer changes a password that contains `$` or a `${VAR}` reference. **Check your stored passwords:** an earlier version can have damaged them.
-- A full backup works without `wal_level = logical`, without replication rights and without a binlog. A warning says that it cannot be the base of an incremental backup.
-- siphon says when it creates a replication slot, because the slot can fill the disk of the server. See `docs/INCREMENTAL.md`.
-- An incremental backup on PostgreSQL no longer misses changes when its base is old or an earlier run failed. If the server does not have every change, it stops. **Check your chains:** if two incremental backups used the same base, or one used an older base, take a new full backup.
-- A full backup of a second database on one PostgreSQL server warns that it cannot be the base of an incremental backup.
+- A full backup works on PostgreSQL with the default `wal_level`, and on MySQL and MariaDB without a binlog.
+- `siphon cdc` on PostgreSQL no longer skips changes after a restart. If you restarted it with an older version, start it again from a new snapshot, see `docs/CDC.md`.
 - The dashboard no longer hangs on a protected profile. It shows the command to run in a terminal.
 - A failed PostgreSQL backup shows the message of `pg_dump`.
 
 ### Known problems
 
-- Incremental backups are experimental. They can miss a change that was written while the full backup ran. For data that matters, make full backups.
-- `siphon cdc` and incremental backups on the same PostgreSQL database share one replication slot. A resumed `cdc` can then miss changes.
-- An incremental backup on MySQL or MariaDB can miss changes after a binlog reset or on a replaced server. Take a new full backup first.
-- An incremental backup on MySQL or MariaDB can stop with "binlog stream ended". siphon then stores nothing.
+- Incremental backups of MySQL and MariaDB are experimental. They can miss a change that was written while the full backup ran. For data that matters, make full backups.
+- They can also miss changes after a binlog reset or on a replaced server. Take a new full backup first.
+- They can stop with "binlog stream ended". siphon then stores nothing.
 
 ## [1.0.6]
 

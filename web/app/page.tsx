@@ -20,8 +20,8 @@ const FEATURES: { label: string; title: string; body: string }[] = [
   },
   {
     label: "incremental",
-    title: "Capture only what changed",
-    body: "backup --incremental records a bounded change set since the base via Postgres logical decoding or MySQL/MariaDB binlog. restore replays the base→incremental chain in order.",
+    title: "Incremental backups, experimental",
+    body: "On MySQL and MariaDB, backup --incremental records the changes since a base from the binlog, and restore replays the chain. For data that matters, make full backups. Switched off for PostgreSQL in this version.",
   },
   {
     label: "cross-engine",
@@ -63,7 +63,7 @@ const FLOW: { n: string; title: string; body: string; cmd: string }[] = [
   {
     n: "03",
     title: "Land it anywhere",
-    body: "Restore to another database, a different engine, or object storage. The base→incremental chain replays in order, verified end to end.",
+    body: "Restore to another database, a different engine, or object storage. Or follow the source and apply each change to a replica.",
     cmd: "siphon cdc prod replica",
   },
 ];

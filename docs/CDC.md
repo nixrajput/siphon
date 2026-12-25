@@ -14,6 +14,7 @@ each change to the target continuously, until interrupted. It works
 - [The CLI surface](#the-cli-surface)
 - [Status](#status)
 - [Resume state](#resume-state)
+- [What siphon creates on a PostgreSQL source](#what-siphon-creates-on-a-postgresql-source)
 - [Limitations](#limitations)
 
 ## How it works
@@ -101,13 +102,34 @@ is safe because delivery is **at-least-once** and `ApplyChange` is
 **idempotent**: INSERT is idempotent (upsert), and UPDATE/DELETE target by
 primary key. Re-applying the tail is therefore a no-op — no gaps, no duplicates.
 
+## What siphon creates on a PostgreSQL source
+
+On the first run, siphon prints a warning and then creates two objects in the source
+database:
+
+- The publication `siphon_pub`, for all tables. CAUTION: While it exists, PostgreSQL refuses
+  `UPDATE` and `DELETE` on every table that has no primary key or replica identity. Your
+  application gets the error "does not have a replica identity and publishes updates". Add
+  a primary key, or run `ALTER TABLE <name> REPLICA IDENTITY FULL` first.
+- The replication slot `siphon_logical`. CAUTION: While `cdc` is stopped, PostgreSQL keeps
+  all WAL for it, which can fill the disk of the server.
+
+Both stay when `cdc` stops, because the next run needs them. If you no longer use `cdc`,
+remove them with
+[this SQL](INCREMENTAL.md#postgresql-chains-and-leftovers-of-older-versions), and delete the
+state file. Otherwise a later run resumes and misses the changes in between.
+
+**After an update from 1.0.6 or older.** A `cdc` run on PostgreSQL that was stopped and
+started again can have missed changes. To start from a new snapshot: stop `cdc`, remove the
+slot, delete the state file, and start `cdc` with an empty target database.
+
 ## Limitations
 
 - **Postgres source requires `wal_level=logical`** and sufficient
   `max_replication_slots` / `max_wal_senders`; MySQL/MariaDB source requires
-  row-based binlogging. These are the same prerequisites as incremental backup. On
-  PostgreSQL, siphon leaves a replication slot on the source that can fill its disk. See
-  [the replication slot](INCREMENTAL.md#the-replication-slot-on-postgresql).
+  row-based binlogging.
+- **One database per PostgreSQL server.** The slot name is fixed, and a slot serves one
+  database. siphon stops if the slot belongs to another one.
 - **At-least-once, not exactly-once** — see resume granularity above. Correct
   because apply is idempotent; a target with non-idempotent side effects
   (triggers, etc.) is out of scope.

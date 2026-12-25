@@ -87,8 +87,10 @@ wins over `PGSSLMODE`. siphon's own connection does not read `PGSSLMODE`.
 **MySQL.** `mysqldump` and `mysql` need a CA file for `verify-ca` and `verify-full`. Set
 `ssl-ca` in the `[client]` section of `~/.my.cnf`. For `prefer` and `disable`, the tools
 keep their own default, which uses TLS when the server offers it. Some systems install
-the MariaDB tools under the MySQL names. siphon then uses the MariaDB flags. If it cannot
-tell which tool it has, it stops. Set `driver: mariadb` if your tools are from MariaDB.
+MariaDB's `mysqldump` and `mysql` under the MySQL names. siphon then uses the MariaDB flags.
+If it cannot tell which tool it has, it stops. Set `driver: mariadb` if your tools are from
+MariaDB. `siphon cdc` and incremental backups also need `mysqlbinlog`. With MariaDB's version
+of that tool, `driver: mariadb` is always necessary.
 
 **MariaDB.** For `require`, `verify-ca` and `verify-full`, the tools check the server
 certificate and the host name, as siphon's own connection does.

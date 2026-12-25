@@ -41,7 +41,8 @@ const NAV: { file: string; slug: string; title: string; blurb: string; group: Do
     file: "INCREMENTAL.md",
     slug: "incremental",
     title: "Incremental backup",
-    blurb: "Capture only what changed since a base, then replay the base→incremental chain.",
+    blurb:
+      "Experimental on MySQL and MariaDB, switched off for PostgreSQL. How chains work, and what older versions left.",
     group: "Moving data",
   },
   {
