@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.7]
+
+### Security
+
+- `siphon sync` and `siphon cdc` ask for confirmation before they overwrite a protected target, not only for the source. A script needs one answer per protected profile.
+- `siphon dumps prune --apply` without `--profile` asks before it deletes the dumps of a protected profile.
+- The dump and restore tools use the profile's `sslmode`. For PostgreSQL it now overrides `PGSSLMODE`. `verify-ca` and `verify-full` can need a CA file, see `docs/CONFIGURATION.md`.
+
+### Fixed
+
+- Saving the config no longer changes a password that contains `$` or a `${VAR}` reference. **Check your stored passwords:** an earlier version can have damaged them.
+- A password no longer expands `$VAR` without braces. Write `${VAR}` or `env:VAR`.
+- A failed PostgreSQL backup shows the message of `pg_dump`.
+
 ## [1.0.6]
 
 ### Changed

@@ -30,8 +30,8 @@ best-effort: a failure to write the log never fails the operation it records.
 
 ## 2FA & group gating
 
-A profile belongs to a **group**; a group can require a second deliberate step
-before any destructive op on its profiles:
+A profile belongs to a **group**. A group can require a second deliberate step
+before siphon backs up, overwrites or prunes one of its profiles:
 
 ```yaml
 groups:
@@ -46,6 +46,18 @@ profiles:
     group: critical
     # ...
 ```
+
+| Command | Profiles that siphon asks about |
+| --- | --- |
+| `backup` | the source ("reads") |
+| `restore` | the target ("overwrites") |
+| `sync`, `sync --cross-engine`, `sync --continuous`, `cdc` | the source ("reads"), then the target ("overwrites") |
+| `dumps prune --profile <name>` | that profile |
+| `dumps prune --apply` | every profile that loses dumps ("deletes dumps of") |
+
+Each prompt names one profile and says what happens to it. If the source and the
+target of a sync are both protected, siphon asks twice. If siphon has no terminal
+and no piped answers, the command stops before it changes anything.
 
 `confirm_destructive` prompts the operator to retype the profile name;
 `require_2fa` prompts for a 6-digit TOTP verified (with ±1 step skew) against the

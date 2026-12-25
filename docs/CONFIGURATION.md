@@ -69,6 +69,26 @@ profiles:
       local_port: 15432          # defaults to the DB port
 ```
 
+### sslmode
+
+`disable`, `allow`, `prefer` (default), `require`, `verify-ca` or `verify-full`. It
+applies to siphon's own connection and to the dump and restore tools.
+
+**PostgreSQL.** The profile's `sslmode` wins over `PGSSLMODE`. If the profile has no
+`sslmode`, `pg_dump` and `pg_restore` use `PGSSLMODE`.
+
+| Root certificate | `verify-ca` | `verify-full` |
+| --- | --- | --- |
+| `PGSSLROOTCERT` or `~/.postgresql/root.crt` is a CA file | works | works |
+| none, so the system certificates apply | the tools stop with an error | works with client tools 16 or newer |
+
+**MySQL.** `mysqldump` and `mysql` need a CA file for `verify-ca` and `verify-full`. Set
+`ssl-ca` in the `[client]` section of `~/.my.cnf`. For `prefer` and `disable`, the tools
+keep their own default, which uses TLS when the server offers it.
+
+**MariaDB.** For `require`, `verify-ca` and `verify-full`, the tools check the server
+certificate and the host name, as siphon's own connection does.
+
 ## Secret references
 
 Any secret field (today: `password`, and a group's `totp_secret`) is resolved at
@@ -80,6 +100,17 @@ runtime by scheme:
 | `keychain` | `keychain://prod-db` · `keychain://svc/acct` | OS credential store |
 | `awssm` | `awssm://prod/db#password` | AWS Secrets Manager (a `#key` selects a JSON field) |
 | *(none)* | `hunter2` | literal value — **don't commit this** |
+
+A value in the file can also hold an environment variable. siphon reads the variable
+when it loads the file, and never writes its value back.
+
+| Where | Reference | Literal |
+| --- | --- | --- |
+| `password`, `totp_secret` | `${VAR}` | every other `$`; write `$${` for a literal `${` |
+| all other values | `${VAR}` or `$VAR` | write `$$` for a literal `$` |
+
+`siphon profile add` stores each value as a literal and escapes it if necessary. To
+store a reference to a password, use `env:VAR`.
 
 `keychain://` is always available; `awssm://` must be enabled under
 [`secrets`](#secrets). See [docs/OPS.md](OPS.md#secret-backends) for detail.
