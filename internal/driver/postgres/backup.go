@@ -28,7 +28,7 @@ func (c *Conn) Backup(ctx context.Context, opt driver.BackupOpts, w io.Writer) e
 		return toolMissingOrSystemErr("postgres.backup", err, "")
 	}
 	if err := cmd.Wait(); err != nil {
-		return toolMissingOrSystemErr("postgres.backup", err, failureHint(c.p, stderr.String()))
+		return toolMissingOrSystemErr("postgres.backup", err, strings.TrimSpace(stderr.String()+oldToolHint(stderr.String())))
 	}
 	return nil
 }
@@ -72,15 +72,13 @@ func compressionLevel(n int) int {
 	return n
 }
 
-// failureHint is the tool's own reason, plus the fix when an old libpq may have
-// refused the system certificate store.
-func failureHint(p driver.Profile, stderr string) string {
-	hint := strings.TrimSpace(stderr)
-	if strings.HasSuffix(toolDSN(p), systemRoots) {
-		hint = strings.TrimSpace(hint + "\nverify-full without a root certificate file needs PostgreSQL client tools 16 or newer. " +
-			"With older tools, set PGSSLROOTCERT to the CA certificate file.")
+// oldToolHint is the fix for a libpq that took "system" for a file name, else "".
+func oldToolHint(stderr string) string {
+	if !strings.Contains(stderr, `root certificate file "system"`) {
+		return ""
 	}
-	return hint
+	return "verify-full without a root certificate file needs PostgreSQL client tools 16 or newer. " +
+		"With older tools, set PGSSLROOTCERT to the CA certificate file."
 }
 
 func toolMissingOrSystemErr(op string, err error, hint string) error {

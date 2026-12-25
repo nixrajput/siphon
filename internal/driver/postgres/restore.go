@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"os"
@@ -14,10 +15,11 @@ func (c *Conn) Restore(ctx context.Context, opt driver.RestoreOpts, r io.Reader)
 	cmd := exec.CommandContext(ctx, "pg_restore", args...)
 	cmd.Env = append(os.Environ(), "PGPASSWORD="+c.p.Password)
 	cmd.Stdin = r
-	cmd.Stderr = os.Stderr // surface pg_restore diagnostics directly; Phase F captures these for structured progress
+	var stderr bytes.Buffer
+	cmd.Stderr = io.MultiWriter(os.Stderr, &stderr) // surface pg_restore diagnostics directly; Phase F captures these for structured progress
 
 	if err := cmd.Run(); err != nil {
-		return toolMissingOrSystemErr("postgres.restore", err, failureHint(c.p, ""))
+		return toolMissingOrSystemErr("postgres.restore", err, oldToolHint(stderr.String()))
 	}
 	return nil
 }

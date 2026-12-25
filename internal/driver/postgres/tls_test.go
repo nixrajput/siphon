@@ -77,6 +77,30 @@ func TestToolDSN(t *testing.T) {
 	}
 }
 
+// The hint about old client tools must not appear on an unrelated failure.
+func TestToolFailure_HintOnlyWhenItFits(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("PGSSLROOTCERT", "")
+	c := &Conn{p: driver.Profile{Host: "h", Port: 5432, User: "u", Database: "d", SSLMode: "verify-full"}}
+	for stderr, want := range map[string]bool{
+		`permission denied for table x`:                 false,
+		`root certificate file "system" does not exist`: true,
+	} {
+		script := "echo '" + stderr + "' >&2; exit 1"
+		fakeTool(t, "pg_dump", script)
+		fakeTool(t, "pg_restore", script)
+		for name, err := range map[string]error{
+			"backup":  c.Backup(context.Background(), driver.BackupOpts{}, &bytes.Buffer{}),
+			"restore": c.Restore(context.Background(), driver.RestoreOpts{}, strings.NewReader("")),
+		} {
+			if err == nil || strings.Contains(err.Error(), "16 or newer") != want {
+				t.Errorf("%s, stderr %q: err = %v; want the hint: %v", name, stderr, err, want)
+			}
+		}
+	}
+}
+
 func TestBackup_ReportsWhyTheToolFailed(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("PGSSLROOTCERT", "")
