@@ -56,8 +56,15 @@ profiles:
 | `dumps prune --apply` | every profile that loses dumps ("deletes dumps of") |
 
 Each prompt names one profile and says what happens to it. If the source and the
-target of a sync are both protected, siphon asks twice. If siphon has no terminal
-and no piped answers, the command stops before it changes anything.
+target of a sync are both protected, siphon asks twice, and a script must send one
+line for each answer. If stdin is empty or closed, the command stops before it changes
+anything. If stdin is open but sends nothing, siphon waits for the answer.
+
+The dashboard (`siphon` without arguments) does not ask. For a protected profile, it
+shows the command to run in a terminal.
+
+If a profile names a group that `groups` does not define, siphon stops before it
+overwrites the profile or deletes its dumps. Commands that only read print a warning.
 
 `confirm_destructive` prompts the operator to retype the profile name;
 `require_2fa` prompts for a 6-digit TOTP verified (with ±1 step skew) against the
@@ -102,8 +109,7 @@ Requires the `crontab` command.
 
 > **Gating caveat:** a scheduled job runs `siphon backup <profile>` non-interactively
 > under cron. If the profile's group sets `confirm_destructive` or `require_2fa`,
-> that backup will block waiting for input it can never receive and the cron job
-> will fail. Don't schedule backups for gated profiles (a non-interactive bypass
+> nobody can answer the prompt, so the backup does not run. Don't schedule backups for gated profiles (a non-interactive bypass
 > for trusted automation is a future enhancement).
 
 ## SSH tunnel

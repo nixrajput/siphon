@@ -11,14 +11,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- `siphon sync` and `siphon cdc` ask for confirmation before they overwrite a protected target, not only for the source. A script needs one answer per protected profile.
+- `siphon sync` and `siphon cdc` ask before they overwrite a protected target. A script needs one answer for each protected profile.
 - `siphon dumps prune --apply` without `--profile` asks before it deletes the dumps of a protected profile.
-- The dump and restore tools use the profile's `sslmode`. For PostgreSQL it now overrides `PGSSLMODE`. `verify-ca` and `verify-full` can need a CA file, see `docs/CONFIGURATION.md`.
+- A profile whose `group` is not in `groups` cannot be overwritten or pruned until you correct the group. Commands that only read print a warning.
+- The dump and restore tools use the `sslmode` of the profile. `verify-ca` and `verify-full` can now need a CA file, see `docs/CONFIGURATION.md`.
+- For PostgreSQL, `PGSSLMODE` still counts for the tools if the profile has `prefer` or no `sslmode`. Every other value of the profile wins.
+- An unknown `sslmode` on MySQL or MariaDB stops with an error. Before, it silently meant `prefer`.
+
+### Changed
+
+- `siphon profile add` stores every value as you type it. For a reference to a password, use `env:VAR`, not `${VAR}`.
+- `password` and `totp_secret` no longer expand `$VAR` without braces. Write `${VAR}` or `env:VAR`.
+- A profile name no longer expands variables.
+- `PGSSLROOTCERT=system` works with `sslmode` `verify-full`, `prefer` or none. Other values stop with an error.
 
 ### Fixed
 
 - Saving the config no longer changes a password that contains `$` or a `${VAR}` reference. **Check your stored passwords:** an earlier version can have damaged them.
-- A password no longer expands `$VAR` without braces. Write `${VAR}` or `env:VAR`.
+- A full backup works without `wal_level = logical`, without replication rights and without a binlog. A warning says that it cannot be the base of an incremental backup.
+- siphon says when it creates a replication slot, because the slot can fill the disk of the server. See `docs/INCREMENTAL.md`.
+- An incremental backup stops if its replication slot is gone. Before, it could miss changes without an error.
+- The dashboard no longer hangs on a protected profile. It shows the command to run in a terminal.
 - A failed PostgreSQL backup shows the message of `pg_dump`.
 
 ## [1.0.6]

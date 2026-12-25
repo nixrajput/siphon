@@ -105,7 +105,9 @@ primary key. Re-applying the tail is therefore a no-op — no gaps, no duplicate
 
 - **Postgres source requires `wal_level=logical`** and sufficient
   `max_replication_slots` / `max_wal_senders`; MySQL/MariaDB source requires
-  row-based binlogging. These are the same prerequisites as incremental backup.
+  row-based binlogging. These are the same prerequisites as incremental backup. On
+  PostgreSQL, siphon leaves a replication slot on the source that can fill its disk. See
+  [the replication slot](INCREMENTAL.md#the-replication-slot-on-postgresql).
 - **At-least-once, not exactly-once** — see resume granularity above. Correct
   because apply is idempotent; a target with non-idempotent side effects
   (triggers, etc.) is out of scope.

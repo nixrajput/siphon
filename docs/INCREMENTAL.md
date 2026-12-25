@@ -12,6 +12,7 @@ walking the base → incremental chain.
 - [The CLI surface](#the-cli-surface)
 - [Status](#status)
 - [Examples](#examples)
+- [Prepare the server](#prepare-the-server)
 - [Limitations and runtime gates](#limitations-and-runtime-gates)
 
 ## How it works
@@ -133,12 +134,55 @@ siphon backup prod --incremental --base base-0
 # captured changes.
 ```
 
+## Prepare the server
+
+A full backup works on every server. To be the base of an incremental backup, it must
+also record a change-stream position. If the server does not offer one, siphon stores
+the dump, prints a warning, and refuses the dump as `--base` later.
+
+| Engine | What the source needs |
+| --- | --- |
+| PostgreSQL | `wal_level = logical` and a restart, and a user who may create a publication for all tables and a replication slot |
+| MySQL, MariaDB | `log_bin = ON`, `binlog_format = ROW`, and a user with `REPLICATION CLIENT` (`BINLOG MONITOR` on MariaDB) |
+
+After you change the server, take a new full backup. An older dump has no position.
+
+### The replication slot on PostgreSQL
+
+With `wal_level = logical`, the first full backup creates the logical replication slot
+`siphon_logical` and the publication `siphon_pub` in the source database. siphon prints
+a message when it creates the slot. The slot stays on the server.
+
+CAUTION: PostgreSQL keeps all WAL from the last incremental backup on. If you never take
+one, the WAL grows until the disk of the server is full. `max_slot_wal_keep_size`
+limits it, but a slot that reaches the limit is lost.
+
+To see the slot and the WAL that it keeps:
+
+```sql
+SELECT slot_name, active,
+       pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) AS kept_wal
+FROM pg_replication_slots;
+```
+
+To remove both, run this in the source database:
+
+```sql
+SELECT pg_drop_replication_slot('siphon_logical');
+DROP PUBLICATION siphon_pub;
+```
+
+CAUTION: After that, no older dump can be the base of an incremental backup, and siphon
+refuses to try. A continuous sync (`siphon cdc`) also needs the slot. The next full
+backup creates the slot again as long as `wal_level = logical` is set.
+
 ## Limitations and runtime gates
 
 These apply to the incremental **backup** path:
 
 - **Postgres** uses a persistent logical replication slot (`siphon_logical`) as
-  the change-stream resume anchor. Per-base physical slots are swept
+  the change-stream resume anchor. See
+  [the replication slot](#the-replication-slot-on-postgresql) for its cost. Per-base physical slots are swept
   automatically: before each incremental capture, `SweepOrphanSlots` drops any
   inactive `siphon_*` physical slot (an inactive siphon slot is by definition
   orphaned — a completed backup drops its own, an active one is in use). The

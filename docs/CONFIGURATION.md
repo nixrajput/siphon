@@ -62,7 +62,7 @@ profiles:
     password: env:PROD_DB_PASS   # a secret reference (see below)
     database: app_prod
     sslmode: require
-    group: critical              # optional; ties to a groups: entry
+    group: critical              # optional; must be a name from groups:
     retention: { … }             # optional per-profile override (replaces defaults)
     tunnel:                      # optional SSH bastion
       bastion: jump@bastion.example.com
@@ -74,8 +74,10 @@ profiles:
 `disable`, `allow`, `prefer` (default), `require`, `verify-ca` or `verify-full`. It
 applies to siphon's own connection and to the dump and restore tools.
 
-**PostgreSQL.** The profile's `sslmode` wins over `PGSSLMODE`. If the profile has no
-`sslmode`, `pg_dump` and `pg_restore` use `PGSSLMODE`.
+**PostgreSQL.** If the profile has `prefer` or no `sslmode`, `pg_dump` and `pg_restore`
+follow `PGSSLMODE`, or use `prefer` if it is not set. Every other value of the profile
+wins over `PGSSLMODE`. siphon's own connection does not read `PGSSLMODE`.
+`PGSSLROOTCERT=system` works only with `verify-full`, `prefer` or no `sslmode`.
 
 | Root certificate | `verify-ca` | `verify-full` |
 | --- | --- | --- |
@@ -84,7 +86,9 @@ applies to siphon's own connection and to the dump and restore tools.
 
 **MySQL.** `mysqldump` and `mysql` need a CA file for `verify-ca` and `verify-full`. Set
 `ssl-ca` in the `[client]` section of `~/.my.cnf`. For `prefer` and `disable`, the tools
-keep their own default, which uses TLS when the server offers it.
+keep their own default, which uses TLS when the server offers it. Some systems install
+the MariaDB tools under the MySQL names. siphon then uses the MariaDB flags. If it cannot
+tell which tool it has, it stops. Set `driver: mariadb` if your tools are from MariaDB.
 
 **MariaDB.** For `require`, `verify-ca` and `verify-full`, the tools check the server
 certificate and the host name, as siphon's own connection does.
@@ -106,11 +110,12 @@ when it loads the file, and never writes its value back.
 
 | Where | Reference | Literal |
 | --- | --- | --- |
-| `password`, `totp_secret` | `${VAR}` | every other `$`; write `$${` for a literal `${` |
+| `password`, `totp_secret` | `${VAR}` | every other `$`; write `$${VAR}` for a literal `${VAR}` |
 | all other values | `${VAR}` or `$VAR` | write `$$` for a literal `$` |
 
-`siphon profile add` stores each value as a literal and escapes it if necessary. To
-store a reference to a password, use `env:VAR`.
+`siphon profile add` stores each value as a literal and escapes it if necessary, so
+`--password '${VAR}'` stores those characters. To store a reference to a password, use
+`env:VAR`. Profile names and other keys cannot hold a reference.
 
 `keychain://` is always available; `awssm://` must be enabled under
 [`secrets`](#secrets). See [docs/OPS.md](OPS.md#secret-backends) for detail.
