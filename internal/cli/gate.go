@@ -5,10 +5,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
 	"github.com/nixrajput/siphon/internal/app"
@@ -47,9 +50,9 @@ func newPromptGate(cfg *config.Config, res *secrets.Resolver, in io.Reader, out 
 }
 
 func (g *promptGate) Authorize(_ context.Context, op audit.Op, effect app.Effect, profile string) error {
-	grp, ok := g.groupFor(profile)
-	if !ok {
-		return nil // no group → no policy
+	grp, err := g.policy(effect, profile)
+	if err != nil {
+		return err
 	}
 	if grp.ConfirmDestructive {
 		if err := g.confirmName(op, effect, profile); err != nil {
@@ -64,14 +67,38 @@ func (g *promptGate) Authorize(_ context.Context, op audit.Op, effect app.Effect
 	return nil
 }
 
-// groupFor returns the group config for a profile's group, if it has one.
-func (g *promptGate) groupFor(profile string) (config.GroupConfig, bool) {
-	p, ok := g.cfg.Profiles[profile]
-	if !ok || p.Group == "" {
-		return config.GroupConfig{}, false
+// policy returns the rules of profile's group. A group that the config does not define
+// stops every operation that changes something, because its protection is missing.
+func (g *promptGate) policy(effect app.Effect, profile string) (config.GroupConfig, error) {
+	problem := unknownGroup(g.cfg, profile)
+	if problem == "" {
+		return g.cfg.Groups[g.cfg.Profiles[profile].Group], nil
 	}
-	grp, ok := g.cfg.Groups[p.Group]
-	return grp, ok
+	if effect == app.EffectReads {
+		_, _ = fmt.Fprintln(g.out, "warning: "+problem)
+		return config.GroupConfig{}, nil
+	}
+	return config.GroupConfig{}, &errs.Error{Op: "gate", Code: errs.CodeUser, Hint: problem + " Correct the group, or remove it from the profile."}
+}
+
+// unknownGroup describes the problem if profile names a group that cfg does not define.
+func unknownGroup(cfg *config.Config, profile string) string {
+	group := cfg.Profiles[profile].Group
+	if _, ok := cfg.Groups[group]; ok || group == "" {
+		return ""
+	}
+	known := "The config defines no groups."
+	if len(cfg.Groups) > 0 {
+		known = "Known groups: " + strings.Join(slices.Sorted(maps.Keys(cfg.Groups)), ", ") + "."
+	}
+	return fmt.Sprintf("profile %q is in the group %q, but the config does not define it, so nothing protects the profile. %s", profile, group, known)
+}
+
+// warnUnknownGroup is for the commands that only read and do not reach the gate.
+func warnUnknownGroup(c *cobra.Command, deps app.Deps, profile string) {
+	if problem := unknownGroup(deps.Gate.(*promptGate).cfg, profile); problem != "" {
+		_, _ = fmt.Fprintln(c.ErrOrStderr(), "warning: "+problem)
+	}
 }
 
 func (g *promptGate) confirmName(op audit.Op, effect app.Effect, profile string) error {

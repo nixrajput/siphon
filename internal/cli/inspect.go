@@ -18,6 +18,7 @@ func newInspectCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			warnUnknownGroup(c, deps, args[0])
 			schema, err := app.Inspect(c.Context(), deps, args[0])
 			if err != nil {
 				return err
