@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.5]
+
+### Changed
+
+- Homebrew installs siphon from the shared tap: `brew install nixrajput/tap/siphon`. The separate siphon tap is retired.
+
 ## [1.0.4]
 
 ### Changed

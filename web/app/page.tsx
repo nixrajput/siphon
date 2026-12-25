@@ -208,7 +208,7 @@ export default function Home() {
               <p className="mb-2 font-mono text-xs tracking-widest text-(--muted) uppercase">
                 Homebrew
               </p>
-              <InstallCommand command="brew install nixrajput/siphon/siphon" />
+              <InstallCommand command="brew install nixrajput/tap/siphon" />
             </div>
             <div className="min-w-0">
               <p className="mb-2 font-mono text-xs tracking-widest text-(--muted) uppercase">
