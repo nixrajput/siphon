@@ -78,9 +78,11 @@ account-level actions before a `v1.0.0` release publishes everywhere:
       binaries, checksums, cosign-keyless signatures, GitHub Release). This
       alone works with no further setup; `skip_upload: auto` means the brew/scoop
       steps no-op until their repos+tokens exist.
-- [ ] **Homebrew tap** — create the public repo `nixrajput/homebrew-siphon`, mint
-      a PAT with `repo` scope on it, and add it as the `HOMEBREW_TAP_GITHUB_TOKEN`
-      secret on this repo. Then `brew install nixrajput/siphon/siphon` works.
+- [ ] **Homebrew tap** - the cask goes to the shared public tap
+      `nixrajput/homebrew-tap`. Create a fine-grained PAT for that repo only, with
+      "Contents: Read and write", and add it as the `HOMEBREW_TAP_GITHUB_TOKEN`
+      secret on this repo. Then a release updates
+      `brew install nixrajput/tap/siphon`.
 - [ ] **Scoop bucket** — create `nixrajput/scoop-siphon`, add a PAT as
       `SCOOP_TAP_GITHUB_TOKEN`.
 - [ ] **Actions permissions** — ensure the repo's Actions can use

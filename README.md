@@ -78,8 +78,6 @@ A single binary that turns the painful, error-prone sprawl of `pg_dump` → `pg_
 
 ## Install
 
-> The install script is live as of `v1.0.0`. The Homebrew tap and Scoop bucket activate once their tap repos + tokens are provisioned; until then, use the install script or [build from source](#from-source).
-
 **Linux / macOS** — the install script downloads the right release binary and verifies its SHA-256 before installing:
 
 ```bash
@@ -91,7 +89,7 @@ Override the target with `SIPHON_INSTALL_DIR=…` or pin a version with `SIPHON_
 **Homebrew:**
 
 ```bash
-brew install nixrajput/siphon/siphon
+brew install nixrajput/tap/siphon
 ```
 
 **Scoop (Windows):**

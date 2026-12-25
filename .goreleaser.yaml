@@ -76,8 +76,9 @@ release:
     name: siphon
   prerelease: auto # tags like v1.0.0-rc1 → marked prerelease automatically
 
-# Homebrew cask. Publishes to a SEPARATE repo (nixrajput/homebrew-siphon) using
-# a PAT in HOMEBREW_TAP_GITHUB_TOKEN. skip_upload: auto means snapshots and
+# Homebrew cask. Publishes to the shared tap (nixrajput/homebrew-tap) using a
+# PAT in HOMEBREW_TAP_GITHUB_TOKEN. GoReleaser writes only Casks/siphon.rb
+# there, so the files of other tools stay. skip_upload: auto means snapshots and
 # prereleases do NOT push the cask, so the core release succeeds even before
 # the tap repo / token exist. GoReleaser v2 renamed `brews` → `homebrew_casks`;
 # a cask is the right model for a prebuilt binary (declare it via `binaries`
@@ -88,7 +89,7 @@ homebrew_casks:
       - siphon
     repository:
       owner: nixrajput
-      name: homebrew-siphon
+      name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
     homepage: "https://github.com/nixrajput/siphon"
     description: "Sync any database, anywhere — backup, restore, and sync across engines."
