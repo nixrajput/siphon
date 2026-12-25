@@ -21,8 +21,12 @@ them — `pg_dump`/`pg_restore`, `mysqldump`/`mysql`, or `mariadb-dump`/`mariadb
 # Linux / macOS
 curl -fsSL https://raw.githubusercontent.com/nixrajput/siphon/main/scripts/install.sh | sh
 
-brew install nixrajput/tap/siphon   # Homebrew
-scoop install siphon                # Scoop (Windows)
+# Homebrew
+brew install nixrajput/tap/siphon
+
+# Scoop (Windows)
+scoop bucket add nixrajput https://github.com/nixrajput/scoop-bucket
+scoop install nixrajput/siphon
 ```
 
 Confirm it's on your `PATH`:

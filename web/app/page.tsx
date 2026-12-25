@@ -214,7 +214,10 @@ export default function Home() {
               <p className="mb-2 font-mono text-xs tracking-widest text-(--muted) uppercase">
                 Scoop (Windows)
               </p>
-              <InstallCommand command="scoop install siphon" />
+              <div className="space-y-2">
+                <InstallCommand command="scoop bucket add nixrajput https://github.com/nixrajput/scoop-bucket" />
+                <InstallCommand command="scoop install nixrajput/siphon" />
+              </div>
             </div>
           </div>
           <p className="text-sm text-(--muted)">
