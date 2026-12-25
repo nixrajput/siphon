@@ -50,13 +50,14 @@ envelope (`WALEnd` / `BinlogFile`+`BinlogEnd`). Without this, the first
 incremental off a full base would start from "now" and silently drop every change
 committed between the base dump and the incremental run.
 
-Capturing the position *after* the dump (rather than before) never under-captures:
-a consistent dump reflects the DB as of its snapshot, and the post-dump position
-is at-or-after that snapshot, so the incremental picks up every post-base change.
-The only edge is a change landing right at the boundary being captured in both the
-base and the incremental; incremental-replay INSERTs are therefore idempotent
-(`ON CONFLICT DO NOTHING` for Postgres, `INSERT IGNORE` for MySQL/MariaDB), so the
-re-apply is harmless.
+CAUTION: siphon records the position *after* the dump. The dump shows the database as it
+was when the dump started. A change that is committed while the full backup runs is
+therefore in neither the dump nor the first incremental backup. Take the full backup
+while nothing writes to the database.
+
+A change can also be in both the base and the incremental backup. Replayed INSERTs are
+idempotent (`ON CONFLICT DO NOTHING` for Postgres, `INSERT IGNORE` for MySQL/MariaDB),
+so this does no harm.
 
 The driver-level capture (`driver.IncrementalBackuper`):
 
@@ -69,6 +70,33 @@ The driver-level capture (`driver.IncrementalBackuper`):
   current binlog file + offset via `SHOW BINARY LOG STATUS` (MySQL 8.4+) or
   `SHOW MASTER STATUS` (older MySQL / MariaDB) as the end bound, then decodes the
   fork's binlog tool output up to that offset.
+
+### How to build a chain
+
+Give each incremental backup the one before it as its base:
+
+```text
+full A  <-  incremental 1 (--base A)  <-  incremental 2 (--base 1)  <-  ...
+```
+
+A restore needs every dump of the chain. Do not delete one in the middle.
+
+PostgreSQL keeps the changes only from the base of the last incremental backup on. siphon
+checks this before it writes anything:
+
+| Base | Result |
+| --- | --- |
+| the newest incremental backup, or a newer full backup | works |
+| the same base as the last incremental backup, also after a run that failed | works, and the new dump holds every change since that base |
+| an older dump | siphon stops. Use the newest incremental backup, or take a new full backup |
+
+Versions before 1.0.7 did not check. If two incremental backups used the same base, or one
+used an older base, the later dumps of that chain can miss changes. Take a new full backup.
+
+On MySQL and MariaDB, any base works as long as the server still has its binlog file. If
+the file was purged or the binlog was reset, the binlog tool stops with an error. In a rare
+case it does not: after a reset, or on another server, a file with the same name can have
+an event at exactly the same position. Take a new full backup after a reset or a failover.
 
 ## The CLI surface
 
@@ -153,8 +181,14 @@ With `wal_level = logical`, the first full backup creates the logical replicatio
 `siphon_logical` and the publication `siphon_pub` in the source database. siphon prints
 a message when it creates the slot. The slot stays on the server.
 
-CAUTION: PostgreSQL keeps all WAL from the last incremental backup on. If you never take
-one, the WAL grows until the disk of the server is full. `max_slot_wal_keep_size`
+A server has only one `siphon_logical`, and it serves one database: the first one that
+siphon backed up. A full backup of a second database on that server works, but it cannot
+be the base of an incremental backup. All profiles of the same database share the slot, and
+so does `siphon cdc`. Do not use incremental backups and `siphon cdc` on the same database,
+because each one uses up changes that the other still needs.
+
+CAUTION: PostgreSQL keeps all WAL from the base of the last incremental backup on. If you
+never take one, the WAL grows until the disk of the server is full. `max_slot_wal_keep_size`
 limits it, but a slot that reaches the limit is lost.
 
 To see the slot and the WAL that it keeps:

@@ -30,7 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Saving the config no longer changes a password that contains `$` or a `${VAR}` reference. **Check your stored passwords:** an earlier version can have damaged them.
 - A full backup works without `wal_level = logical`, without replication rights and without a binlog. A warning says that it cannot be the base of an incremental backup.
 - siphon says when it creates a replication slot, because the slot can fill the disk of the server. See `docs/INCREMENTAL.md`.
-- An incremental backup stops if its replication slot is gone. Before, it could miss changes without an error.
+- An incremental backup on PostgreSQL no longer misses changes when its base is old or an earlier run failed. If the server does not have every change, it stops. **Check your chains:** if two incremental backups used the same base, or one used an older base, take a new full backup.
+- A full backup of a second database on one PostgreSQL server warns that it cannot be the base of an incremental backup.
 - The dashboard no longer hangs on a protected profile. It shows the command to run in a terminal.
 - A failed PostgreSQL backup shows the message of `pg_dump`.
 
