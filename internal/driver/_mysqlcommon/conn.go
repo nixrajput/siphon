@@ -136,7 +136,11 @@ func BackupWith(ctx context.Context, binary string, p driver.Profile, opt driver
 	if err := checkDBName(binary+".backup", p.Database); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, binary, append(sslArgs(p.SSLMode, binary), BuildDumpArgs(p, opt)...)...)
+	style, err := flagStyle(ctx, binary+".backup", binary, p.SSLMode)
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, binary, append(sslArgs(p.SSLMode, style), BuildDumpArgs(p, opt)...)...)
 	cmd.Env = withMySQLPwd(os.Environ(), p.Password)
 	cmd.Stdout = w
 	var stderr bytes.Buffer
@@ -154,7 +158,11 @@ func RestoreWith(ctx context.Context, binary string, p driver.Profile, opt drive
 	if err := checkDBName(binary+".restore", p.Database); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, binary, append(sslArgs(p.SSLMode, binary), BuildRestoreArgs(p, opt)...)...)
+	style, err := flagStyle(ctx, binary+".restore", binary, p.SSLMode)
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, binary, append(sslArgs(p.SSLMode, style), BuildRestoreArgs(p, opt)...)...)
 	cmd.Env = withMySQLPwd(os.Environ(), p.Password)
 	cmd.Stdin = r
 	var stderr bytes.Buffer // not shown to the user, except a TLS failure

@@ -54,7 +54,8 @@ func TestTools_ReceiveSSLMode(t *testing.T) {
 					return RestoreWith(context.Background(), clients[dumpTool], p, driver.RestoreOpts{}, strings.NewReader(""))
 				},
 			} {
-				fakeTool(t, tool, `printf '%s\n' "$@" > "$ARGS_OUT"`)
+				fakeTool(t, tool, `if [ "$1" = --version ]; then echo "$0  Ver 8.0.46-0ubuntu1 for Linux on x86_64 ((Ubuntu))"; exit; fi
+printf '%s\n' "$@" > "$ARGS_OUT"`)
 				if err := run(); err != nil {
 					t.Fatalf("%s: %v", tool, err)
 				}
@@ -82,16 +83,50 @@ func TestTools_ReportTLSFailure(t *testing.T) {
 		"SSL connection error: CA certificate is required if ssl-mode is VERIFY_CA": "set ssl-ca",
 		"unknown variable 'ssl-mode=VERIFY_IDENTITY'":                               "unknown variable",
 	} {
-		fakeTool(t, "mysqldump", `echo "`+stderr+`" >&2; exit 2`)
+		fakeTool(t, "mysqldump", `[ "$1" = --version ] && echo "mysqldump  Ver 9.5.0 for macos26.1 on arm64 (Homebrew)" && exit
+echo "`+stderr+`" >&2; exit 2`)
 		err := BackupWith(context.Background(), "mysqldump", p, driver.BackupOpts{}, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("err = %v; want it to contain %q", err, want)
 		}
 	}
 	// A statement error can quote row data.
+	p.SSLMode = "prefer"
 	fakeTool(t, "mysql", `echo "ERROR 1064 (42000) at line 9: near 'ssl row data'" >&2; exit 1`)
 	err := RestoreWith(context.Background(), "mysql", p, driver.RestoreOpts{}, strings.NewReader(""))
 	if err == nil || strings.Contains(err.Error(), "row data") {
 		t.Errorf("err = %v; want an error without the statement", err)
+	}
+}
+
+// Debian installs MariaDB's tools under the MySQL names. They reject --ssl-mode.
+func TestTools_MariaDBUnderMySQLName(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "args")
+	t.Setenv("ARGS_OUT", out)
+	for _, version := range []string{
+		"mysqldump from 11.8.3-MariaDB, client 10.19 for debian-linux-gnu (x86_64)",
+		"mysqldump  Ver 10.19 Distrib 10.11.14-MariaDB, for debian-linux-gnu (x86_64)",
+	} {
+		fakeTool(t, "mysqldump", `[ "$1" = --version ] && echo "`+version+`" && exit
+echo "$@" > "$ARGS_OUT"`)
+		p := driver.Profile{Host: "h", Port: 3306, User: "u", Database: "d", SSLMode: "require"}
+		if err := BackupWith(context.Background(), "mysqldump", p, driver.BackupOpts{}, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(b); !strings.HasPrefix(got, "--ssl --ssl-verify-server-cert ") {
+			t.Errorf("args = %q; want the MariaDB flags", got)
+		}
+	}
+	for _, script := range []string{`exit 1`, `[ "$1" = --version ] && echo "something else"`} {
+		fakeTool(t, "mysqldump", script)
+		p := driver.Profile{Host: "h", Port: 3306, User: "u", Database: "d", SSLMode: "verify-full"}
+		err := BackupWith(context.Background(), "mysqldump", p, driver.BackupOpts{}, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "driver: mariadb") {
+			t.Errorf("err = %v; want one that names driver: mariadb", err)
+		}
 	}
 }
