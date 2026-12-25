@@ -35,6 +35,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The dashboard no longer hangs on a protected profile. It shows the command to run in a terminal.
 - A failed PostgreSQL backup shows the message of `pg_dump`.
 
+### Known problems
+
+- Incremental backups are experimental. They can miss a change that was written while the full backup ran. For data that matters, make full backups.
+- `siphon cdc` and incremental backups on the same PostgreSQL database share one replication slot. A resumed `cdc` can then miss changes.
+- An incremental backup on MySQL or MariaDB can miss changes after a binlog reset or on a replaced server. Take a new full backup first.
+- An incremental backup on MySQL or MariaDB can stop with "binlog stream ended". siphon then stores nothing.
+
 ## [1.0.6]
 
 ### Changed

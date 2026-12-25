@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 
 	"github.com/nixrajput/siphon/internal/app"
@@ -41,6 +43,9 @@ func newBackupCmd() *cobra.Command {
 					Code: errs.CodeUser,
 					Hint: "--incremental requires --base <dump-id>",
 				}
+			}
+			if incremental {
+				_, _ = fmt.Fprintln(c.ErrOrStderr(), "warning: incremental backups are experimental. They can miss a change that was written while the full backup ran. For data that matters, make full backups.")
 			}
 			deps, err := buildDeps()
 			if err != nil {

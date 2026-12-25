@@ -6,14 +6,35 @@ relationship between dumps in the **dump envelope** (a 4 KB JSON header
 prepended to every dump) and reconstructs the full picture at restore time by
 walking the base → incremental chain.
 
+> **Incremental backups are experimental.** They can miss a change that was written while
+> the full backup ran. For data that matters, make full backups. See
+> [Known problems](#known-problems).
+
 ## Table of contents
 
+- [Known problems](#known-problems)
 - [How it works](#how-it-works)
 - [The CLI surface](#the-cli-surface)
 - [Status](#status)
 - [Examples](#examples)
 - [Prepare the server](#prepare-the-server)
 - [Limitations and runtime gates](#limitations-and-runtime-gates)
+
+## Known problems
+
+- **Changes during the full backup.** A change that is written while the full backup runs
+  is in neither the full dump nor the incremental backups after it. siphon reports no
+  error. Nothing is missing if nobody writes to the database during the full backup.
+- **`siphon cdc` on the same PostgreSQL database.** Both use the replication slot
+  `siphon_logical`. If `cdc` is stopped and an incremental backup uses a newer base, the
+  resumed `cdc` can miss changes without an error.
+- **A server that was reset or replaced (MySQL, MariaDB).** siphon does not notice that
+  the binlog belongs to another history. The binlog tool usually stops with an error, but
+  it can also continue and miss changes. Take a new full backup after a reset or a
+  failover.
+- **"binlog stream ended before reaching the requested stop position" (MySQL, MariaDB).**
+  The incremental backup stops with this error if nothing new is written to the server
+  while it runs. siphon stores nothing, so no data is lost. Make a full backup instead.
 
 ## How it works
 
@@ -122,7 +143,7 @@ siphon backup <profile> --incremental --base <base-dump-id>
 | Chain resolution (`ResolveChain`) | ✅ Works |
 | Chain-walking restore (base → incrementals, in order) | ✅ Works |
 | `restore --up-to <id>` (stop chain early) | ✅ Works |
-| `backup --incremental --base <id>` (bounded change capture) | ✅ Works |
+| `backup --incremental --base <id>` (bounded change capture) | Experimental, see [Known problems](#known-problems) |
 | Incremental restore (change replay via `ApplyChange`) | ✅ Works |
 | Postgres orphan replication-slot sweep | ✅ Works |
 
