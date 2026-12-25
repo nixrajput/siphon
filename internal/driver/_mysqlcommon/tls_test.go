@@ -130,3 +130,12 @@ echo "$@" > "$ARGS_OUT"`)
 		}
 	}
 }
+
+// A typing error must not turn into "prefer".
+func TestNewConn_RejectsUnknownSSLMode(t *testing.T) {
+	p := driver.Profile{Host: "127.0.0.1", Port: 1, User: "u", Database: "d", SSLMode: "verify_full"}
+	_, err := NewConn(context.Background(), p, "mysqldump", "mysql", "mysqlbinlog", "mysql.connect", "mysql")
+	if err == nil || !strings.Contains(err.Error(), `"verify_full"`) || !strings.Contains(err.Error(), "verify-full") {
+		t.Errorf("err = %v; want one that names the value and the valid ones", err)
+	}
+}

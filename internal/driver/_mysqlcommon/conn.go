@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -49,6 +50,14 @@ var _ driver.CanonicalTransfer = (*Conn)(nil)
 // "mysql.connect" / "mariadb.connect", so errors name the right driver. The
 // three binary names (dump/client/binlog) are the only per-fork difference.
 func NewConn(ctx context.Context, p driver.Profile, dumpBinary, clientBinary, binlogBinary, connOp, engine string) (*Conn, error) {
+	if !slices.Contains(sslModes, p.SSLMode) {
+		return nil, &errs.Error{
+			Op:    connOp,
+			Code:  errs.CodeUser,
+			Cause: errors.New("unknown sslmode " + strconv.Quote(p.SSLMode)),
+			Hint:  "use one of:" + strings.Join(sslModes, " "),
+		}
+	}
 	db, err := Open(p)
 	if err != nil {
 		return nil, connErr(connOp, err)
@@ -59,6 +68,10 @@ func NewConn(ctx context.Context, p driver.Profile, dumpBinary, clientBinary, bi
 	}
 	return &Conn{db: db, p: p, dumpBinary: dumpBinary, clientBinary: clientBinary, binlogBinary: binlogBinary, engine: engine}, nil
 }
+
+// sslModes are the values of a profile. tlsParam and sslArgs read any other value as
+// "prefer", so a typing error would remove the protection. An empty value is "prefer".
+var sslModes = []string{"", "disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
 
 // connErr wraps a connection failure in the shape the harness asserts on
 // (errors.Is(err, errs.ErrConnectionFailed)), matching the postgres driver.
