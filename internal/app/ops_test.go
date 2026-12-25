@@ -136,3 +136,18 @@ func TestGate_ProtectsTheProfileThatChanges(t *testing.T) {
 		})
 	}
 }
+
+// A dry run deletes nothing, and the prompt must not say that it does.
+func TestGate_PruneDryRunReads(t *testing.T) {
+	gate := &protectGate{}
+	d := gateDeps(t, gate, &connectSpy{}, nil)
+	if _, err := Prune(context.Background(), d, PruneOpts{Profile: "prod", Policy: dumps.RetentionPolicy{MaxAge: time.Hour}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Prune(context.Background(), d, PruneOpts{Policy: dumps.RetentionPolicy{MaxAge: time.Hour}}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"reads prod"}; !slices.Equal(gate.asked, want) {
+		t.Errorf("gate was asked %q; want %q", gate.asked, want)
+	}
+}

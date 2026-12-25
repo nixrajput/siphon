@@ -198,3 +198,58 @@ profiles:
 	}
 	check(cfg)
 }
+
+func TestSave_EscapesInAnExistingFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	t.Setenv("SIPHON_CONFIG_HOME", filepath.Dir(path))
+	t.Setenv("PW", "expanded")
+	mustWrite(t, path, "profiles: {}\n")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Profiles["p"] = ProfileConfig{User: "u$PW", Password: "x${PW}"}
+	if err := Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = Load(); err != nil {
+		t.Fatal(err)
+	}
+	if p := cfg.Profiles["p"]; p.User != "u$PW" || p.Password != "x${PW}" {
+		t.Errorf("user %q, password %q", p.User, p.Password)
+	}
+}
+
+// Two profiles share one YAML node through an alias. A change of one must not change the other.
+func TestSave_AliasedProfile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	t.Setenv("SIPHON_CONFIG_HOME", filepath.Dir(path))
+	const body = "profiles:\n    a: &a\n        host: h\n    b: *a\n"
+	mustWrite(t, path, body)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := cfg.Profiles["b"]
+	p.Host = "new"
+	cfg.Profiles["b"] = p
+	if err := Save(cfg); err == nil || !strings.Contains(err.Error(), "alter other values") {
+		t.Errorf("err = %v; want a refusal", err)
+	}
+	if now, _ := os.ReadFile(path); string(now) != body {
+		t.Errorf("the refused save changed the file:\n%s", now)
+	}
+
+	// A change through an alias that only one place uses is fine.
+	mustWrite(t, path, "x: &all\n    a:\n        host: h\nprofiles: *all\n")
+	if cfg, err = Load(); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Profiles["c"] = ProfileConfig{Host: "h2"}
+	if err := Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = Load(); err != nil || cfg.Profiles["a"].Host != "h" || cfg.Profiles["c"].Host != "h2" {
+		t.Errorf("err %v, profiles %+v", err, cfg.Profiles)
+	}
+}
