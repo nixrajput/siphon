@@ -257,6 +257,9 @@ func launchHint(err error, hint, command string) string {
 	if errors.Is(err, errs.ErrNeedsTerminal) {
 		return "Quit siphon and run:\n" + command
 	}
+	if e := (*errs.Error)(nil); errors.As(err, &e) && e.Hint != "" {
+		return "" // the error already says what to do
+	}
 	return hint
 }
 

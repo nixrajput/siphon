@@ -247,3 +247,12 @@ func TestDashboard_ProtectedProfileShowsCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestLaunchHint_NoSecondAdvice(t *testing.T) {
+	if got := launchHint(&errs.Error{Op: "gate", Hint: "correct the group"}, "check the profile", "cmd"); got != "" {
+		t.Errorf("hint = %q; the error already explains itself", got)
+	}
+	if got := launchHint(errors.New("x"), "check the profile", "cmd"); got != "check the profile" {
+		t.Errorf("hint = %q", got)
+	}
+}
