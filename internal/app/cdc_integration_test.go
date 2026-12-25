@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -327,6 +328,71 @@ func TestCDC_CrossEngine_PostgresToMySQL(t *testing.T) {
 		return name == "wrench"
 	}) {
 		t.Fatal("streamed INSERT id=2 never crossed to mysql")
+	}
+}
+
+// TestPostgres_BackupLeavesNothing also checks that cdc names what it creates. A publication
+// for all tables makes an UPDATE fail on a table without a primary key.
+func TestPostgres_BackupLeavesNothing(t *testing.T) {
+	t.Setenv("SIPHON_STATE_HOME", t.TempDir())
+	host, port, cleanup := startLogicalPGImage(t, "postgres:18-alpine")
+	defer cleanup()
+	db := openPG(t, host, port)
+	defer func() { _ = db.Close() }()
+	for _, q := range []string{"CREATE TABLE nokey(n int)", "INSERT INTO nokey VALUES (1)", "CREATE DATABASE dst"} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	created := func() (n int) {
+		t.Helper()
+		if err := db.QueryRow("SELECT (SELECT count(*) FROM pg_replication_slots) + (SELECT count(*) FROM pg_publication)").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	src, dst := pgProfile(host, port), pgProfile(host, port)
+	dst.Database = "dst"
+	deps := cdcDeps(t, src, dst)
+
+	ch, _, err := Backup(context.Background(), deps, BackupOpts{Profile: "src"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for e := range ch {
+		if e.Err != nil || e.Phase == jobs.PhaseWarn {
+			t.Errorf("full backup: %s %q, err %v; want no warning and no error", e.Phase, e.Message, e.Err)
+		}
+	}
+	if n := created(); n != 0 {
+		t.Errorf("the full backup left %d objects on the server", n)
+	}
+	if _, err := db.Exec("UPDATE nokey SET n = 2"); err != nil {
+		t.Errorf("the application can no longer update its table: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ch, _, err = RunCDC(ctx, deps, SyncOpts{From: "src", To: "dst"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	notice := ""
+	for e := range ch {
+		if e.Phase == jobs.PhaseWarn {
+			notice = e.Message
+		}
+		if strings.Contains(e.Message, "streaming changes") {
+			cancel()
+		}
+	}
+	for _, want := range []string{"siphon_pub", "siphon_logical", "UPDATE and DELETE", "primary key"} {
+		if !strings.Contains(notice, want) {
+			t.Errorf("cdc notice = %q; want it to name %q", notice, want)
+		}
+	}
+	if n := created(); n != 2 {
+		t.Errorf("cdc created %d objects; want the slot and the publication", n)
 	}
 }
 

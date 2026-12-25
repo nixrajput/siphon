@@ -25,7 +25,7 @@ func (Driver) Name() string { return "postgres" }
 
 func (Driver) Capabilities() driver.Capabilities {
 	return driver.Capabilities{
-		Incremental:        true, // Phase F: bounded change capture via logical decoding
+		Incremental:        false, // switched off: the change capture can miss rows, see docs/INCREMENTAL.md
 		NativeStream:       true,
 		PerTable:           true,
 		SchemaOnly:         true,

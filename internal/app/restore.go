@@ -79,6 +79,10 @@ func Restore(parent context.Context, d Deps, opt RestoreOpts) (<-chan jobs.Event
 				}
 			}
 
+			if chainHasIncremental(chain) && !drv.Capabilities().Incremental {
+				emit(jobs.Event{Phase: jobs.PhaseWarn, Message: "this dump is part of an incremental chain, and changes can be missing from it. Compare the restored data with the source."})
+			}
+
 			for i, m := range chain {
 				emit(jobs.Event{Phase: jobs.PhaseProgress, Message: "applying " + m.ID})
 				f, err := d.Dumps.OpenDump(ctx, m.ID)

@@ -294,17 +294,35 @@ func TestBackup_WithoutChangeStreamStoresTheDump(t *testing.T) {
 	}
 }
 
-func TestBackup_ReportsTheNewSlot(t *testing.T) {
-	d := chainDeps(t, t.TempDir(), &posConn{pos: canonical.Position{LSN: "0/1", Notice: "created a slot"}})
-	ch, _, err := Backup(context.Background(), d, BackupOpts{Profile: "test"})
+// TestBackup_IncrementalSwitchedOff covers a driver without the Incremental capability,
+// as postgres is now. Nothing may connect, ask the gate or read a position.
+func TestBackup_IncrementalSwitchedOff(t *testing.T) {
+	gate, spy := &protectGate{}, &connectSpy{}
+	d := gateDeps(t, gate, noIncremental{spy}, nil)
+	err := launched(Backup(context.Background(), d, BackupOpts{Profile: "prod", Incremental: true, BaseID: "dump-prod"}))
+	if err == nil || !strings.Contains(err.Error(), "switched off") || !strings.Contains(err.Error(), "full backup") {
+		t.Errorf("err = %v; want the refusal", err)
+	}
+	if len(spy.connects) != 0 || len(gate.asked) != 0 {
+		t.Errorf("connected %v, asked %v; want neither", spy.connects, gate.asked)
+	}
+	if pg, err := DefaultDrivers().Get("postgres"); err != nil || pg.Capabilities().Incremental {
+		t.Errorf("postgres: err %v; incremental backups must stay switched off", err)
+	}
+
+	d.Drivers = fakeGetter{d: noIncremental{posDriver{payload: "x", pos: canonical.Position{LSN: "0/1"}}}}
+	if err := launched(Backup(context.Background(), d, BackupOpts{Profile: "prod"})); err != nil {
+		t.Fatal(err)
+	}
+	all, err := d.Dumps.List(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := false
-	for e := range ch {
-		found = found || e.Phase == jobs.PhaseWarn && e.Message == "created a slot"
-	}
-	if !found {
-		t.Error("the notice did not reach the user")
+	if pos, err := basePosition(context.Background(), d, all[0].ID); err != nil || pos != (canonical.Position{}) {
+		t.Errorf("full backup: position %+v, err %v; want none", pos, err)
 	}
 }
+
+type noIncremental struct{ driver.Driver }
+
+func (noIncremental) Capabilities() driver.Capabilities { return driver.Capabilities{} }

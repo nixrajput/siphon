@@ -86,6 +86,14 @@ func Backup(parent context.Context, d Deps, opt BackupOpts) (<-chan jobs.Event, 
 	if err != nil {
 		return nil, "", err
 	}
+	if opt.Incremental && !drv.Capabilities().Incremental {
+		return nil, "", &errs.Error{
+			Op:   "backup",
+			Code: errs.CodeUser,
+			Hint: "incremental backups of a " + resolved.Driver + " database are switched off in this version, " +
+				"because they can lose changes. Make a full backup instead.",
+		}
+	}
 	// Gate (2FA/confirmation) runs synchronously at launch — a block aborts
 	// before the job starts. The audit record is finalized when the job ends.
 	done, err := guardedOp(parent, d, audit.OpBackup, opt.Profile, "", access{EffectReads, opt.Profile})
@@ -159,18 +167,16 @@ func Backup(parent context.Context, d Deps, opt BackupOpts) (<-chan jobs.Event, 
 			}
 
 			// Capture the base position now (just after a consistent dump). Only
-			// drivers that support incremental implement BasePositioner; for the
+			// drivers that support incremental backups need it; for the
 			// rest the envelope simply carries no position, as before.
 			var basePos canonical.Position
-			if bp, ok := conn.(driver.BasePositioner); ok {
+			if bp, ok := conn.(driver.BasePositioner); ok && drv.Capabilities().Incremental {
 				pos, posErr := bp.CurrentPosition(ctx)
 				switch {
 				case errors.Is(posErr, errs.ErrNoChangeStream) && ctx.Err() == nil:
 					emit(jobs.Event{Phase: jobs.PhaseWarn, Message: "you can restore this dump, but it cannot be the base of an incremental backup: " + posErr.Error()})
 				case posErr != nil:
 					return posErr
-				case pos.Notice != "":
-					emit(jobs.Event{Phase: jobs.PhaseWarn, Message: pos.Notice})
 				}
 				basePos = pos
 			}

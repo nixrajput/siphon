@@ -85,9 +85,6 @@ type Position struct {
 	LSN        string `json:"lsn,omitempty"`
 	BinlogFile string `json:"binlog_file,omitempty"`
 	BinlogPos  uint64 `json:"binlog_pos,omitempty"`
-
-	// Notice tells the user what the driver left on the server to get this position.
-	Notice string `json:"-"`
 }
 
 // MapToNative renders a canonical column as a native column type for the given
