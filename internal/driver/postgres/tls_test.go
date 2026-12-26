@@ -3,10 +3,15 @@ package postgres
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"net"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/nixrajput/siphon/internal/driver"
@@ -110,6 +115,38 @@ func TestBackup_ReportsWhyTheToolFailed(t *testing.T) {
 	for _, want := range []string{"does not exist", "16 or newer", "PGSSLROOTCERT"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("err = %v; want it to contain %q", err, want)
+		}
+	}
+}
+
+// Go allows one call per process, and `go test -count` repeats a test in the same process.
+var setFallbackRoots sync.Once
+
+// TestVerifyCA_WithoutCAFileChecksHostName: anyone can get a certificate from a public CA for a host they own.
+func TestVerifyCA_WithoutCAFileChecksHostName(t *testing.T) {
+	srv := httptest.NewTLSServer(nil) // its certificate is its own CA and names example.com
+	srv.Close()
+	// The certificate stands in for the system store, so the real one is never read.
+	t.Setenv("GODEBUG", "x509usefallbackroots=1")
+	setFallbackRoots.Do(func() {
+		roots := x509.NewCertPool()
+		roots.AddCert(srv.Certificate())
+		x509.SetFallbackRoots(roots)
+	})
+	t.Setenv("HOME", t.TempDir()) // no ~/.postgresql/root.crt
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("PGSSLROOTCERT", "")
+	for host, ok := range map[string]bool{"example.com": true, "db.other.test": false} {
+		cfg, err := parseConfig(driver.Profile{Host: host, Port: 5432, User: "u", Database: "d", SSLMode: "verify-ca"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		client, server := net.Pipe()
+		go func() { _ = tls.Server(server, srv.TLS).Handshake(); _ = server.Close() }()
+		err = tls.Client(client, cfg.TLSConfig).Handshake()
+		_ = client.Close()
+		if (err == nil) != ok {
+			t.Errorf("host %s: err = %v; want accepted = %v", host, err, ok)
 		}
 	}
 }

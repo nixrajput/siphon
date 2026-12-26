@@ -4,4 +4,4 @@ This project follows the [Contributor Covenant v2.1](https://www.contributor-cov
 
 By participating in this project you agree to abide by its terms.
 
-Report violations to **conduct@siphon-project.org** (placeholder — update before public release).
+Report violations to **nkr.nikhil.nkr@gmail.com**.
