@@ -15,7 +15,7 @@ require (
 	github.com/charmbracelet/huh v1.0.1
 	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/charmbracelet/x/exp/teatest v0.0.0-20261122002409-8aab43ea2d8f
-	github.com/go-sql-driver/mysql v1.10.2
+	github.com/go-sql-driver/mysql v1.11.0
 	github.com/jackc/pglogrepl v0.0.0-20261204222550-53adf47f3b05
 	github.com/jackc/pgx/v5 v5.14.0
 	github.com/muesli/termenv v0.16.0
