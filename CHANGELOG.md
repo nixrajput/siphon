@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `siphon restore` now works for PostgreSQL dumps in local storage, the default. Since 1.0.0 it stopped with "found unexpected block ID" and loaded no rows.
-- **Your existing dumps are fine.** Restore them with this version. If a failed `restore --clean` left a target without its old rows, run it again.
+- **Your existing dumps are fine.** If a failed `restore --clean` emptied a target, run the same command again to load the rows of the dump.
+- WARNING: `--clean` replaces the tables of the dump. If you added rows to them since the failure, save those rows first.
 
 ## [1.0.7]
 
