@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [1.0.8]
+## [1.0.9]
 
 ### Security
 
@@ -16,6 +16,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Update the AWS SDK, the terminal UI libraries and most other Go modules.
+
+## [1.0.8]
+
+### Fixed
+
+- `siphon restore` now works for PostgreSQL dumps in local storage, the default. Since 1.0.0 it stopped with "found unexpected block ID" and loaded no rows.
+- **Your existing dumps are fine.** If a failed `restore --clean` emptied a target, run the same command again to load the rows of the dump.
+- WARNING: `--clean` replaces the tables of the dump. If you added rows to them since the failure, save those rows first.
 
 ## [1.0.7]
 

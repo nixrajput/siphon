@@ -14,7 +14,8 @@ func (c *Conn) Restore(ctx context.Context, opt driver.RestoreOpts, r io.Reader)
 	args := buildRestoreArgs(c.p, opt)
 	cmd := exec.CommandContext(ctx, "pg_restore", args...)
 	cmd.Env = append(os.Environ(), "PGPASSWORD="+c.p.Password)
-	cmd.Stdin = r
+	// Always a pipe: in a file, pg_restore seeks to offsets that do not count siphon's header.
+	cmd.Stdin = struct{ io.Reader }{r}
 	var stderr bytes.Buffer
 	cmd.Stderr = io.MultiWriter(os.Stderr, &stderr) // surface pg_restore diagnostics directly; Phase F captures these for structured progress
 
