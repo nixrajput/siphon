@@ -1,14 +1,12 @@
 # Configuration reference
 
-siphon reads one YAML config file. Find or edit it with `siphon config path` /
-`siphon config edit`. Location (XDG-compliant; override with `SIPHON_CONFIG_HOME`):
+siphon reads one YAML config file. Find or edit it with `siphon config path` / `siphon config edit`. Location (XDG-compliant; override with `SIPHON_CONFIG_HOME`):
 
 - **Linux:** `$XDG_CONFIG_HOME/siphon/config.yaml` → `~/.config/siphon/config.yaml`
 - **macOS:** `~/.config/siphon/config.yaml`
 - **Windows:** `%APPDATA%\siphon\config.yaml`
 
-The file is safe to commit **as long as every secret is a reference**, not a
-literal (see [Secret references](#secret-references)).
+The file is safe to commit **as long as every secret is a reference**, not a literal (see [Secret references](#secret-references)).
 
 ## Table of contents
 
@@ -71,56 +69,40 @@ profiles:
 
 ### sslmode
 
-`disable`, `allow`, `prefer` (default), `require`, `verify-ca` or `verify-full`. It
-applies to siphon's own connection and to the dump and restore tools.
+`disable`, `allow`, `prefer` (default), `require`, `verify-ca` or `verify-full`. It applies to siphon's own connection and to the dump and restore tools.
 
-**PostgreSQL.** If the profile has `prefer` or no `sslmode`, `pg_dump` and `pg_restore`
-follow `PGSSLMODE`, or use `prefer` if it is not set. Every other value of the profile
-wins over `PGSSLMODE`. siphon's own connection does not read `PGSSLMODE`.
-`PGSSLROOTCERT=system` works only with `verify-full`, `prefer` or no `sslmode`.
+**PostgreSQL.** If the profile has `prefer` or no `sslmode`, `pg_dump` and `pg_restore` follow `PGSSLMODE`, or use `prefer` if it is not set. Every other value of the profile wins over `PGSSLMODE`. siphon's own connection does not read `PGSSLMODE`. `PGSSLROOTCERT=system` works only with `verify-full`, `prefer` or no `sslmode`.
 
 | Root certificate | `verify-ca` | `verify-full` |
 | --- | --- | --- |
 | `PGSSLROOTCERT` or `~/.postgresql/root.crt` is a CA file | works | works |
-| none, so the system certificates apply | the tools stop with an error | works with client tools 16 or newer |
+| none, so the system certificates apply | siphon's own connection also checks the host name, the tools stop with an error | works with client tools 16 or newer |
 
-**MySQL.** `mysqldump` and `mysql` need a CA file for `verify-ca` and `verify-full`. Set
-`ssl-ca` in the `[client]` section of `~/.my.cnf`. For `prefer` and `disable`, the tools
-keep their own default, which uses TLS when the server offers it. Some systems install
-MariaDB's `mysqldump` and `mysql` under the MySQL names. siphon then uses the MariaDB flags.
-If it cannot tell which tool it has, it stops. Set `driver: mariadb` if your tools are from
-MariaDB. `siphon cdc` and incremental backups also need `mysqlbinlog`. With MariaDB's version
-of that tool, `driver: mariadb` is always necessary.
+**MySQL.** `mysqldump` and `mysql` need a CA file for `verify-ca` and `verify-full`. Set `ssl-ca` in the `[client]` section of `~/.my.cnf`. For `prefer` and `disable`, the tools keep their own default, which uses TLS when the server offers it. Some systems install MariaDB's `mysqldump` and `mysql` under the MySQL names. siphon then uses the MariaDB flags. If it cannot tell which tool it has, it stops. Set `driver: mariadb` if your tools are from MariaDB. `siphon cdc` and incremental backups also need `mysqlbinlog`. With MariaDB's version of that tool, `driver: mariadb` is always necessary.
 
-**MariaDB.** For `require`, `verify-ca` and `verify-full`, the tools check the server
-certificate and the host name, as siphon's own connection does.
+**MariaDB.** For `require`, `verify-ca` and `verify-full`, the tools check the server certificate and the host name, as siphon's own connection does.
 
 ## Secret references
 
-Any secret field (today: `password`, and a group's `totp_secret`) is resolved at
-runtime by scheme:
+Any secret field (today: `password`, and a group's `totp_secret`) is resolved at runtime by scheme:
 
 | Scheme | Example | Source |
 | --- | --- | --- |
 | `env` | `env:PROD_DB_PASS` | environment variable |
 | `keychain` | `keychain://prod-db` · `keychain://svc/acct` | OS credential store |
 | `awssm` | `awssm://prod/db#password` | AWS Secrets Manager (a `#key` selects a JSON field) |
-| *(none)* | `hunter2` | literal value — **don't commit this** |
+| *(none)* | `hunter2` | literal value - **don't commit this** |
 
-A value in the file can also hold an environment variable. siphon reads the variable
-when it loads the file, and never writes its value back.
+A value in the file can also hold an environment variable. siphon reads the variable when it loads the file, and never writes its value back.
 
 | Where | Reference | Literal |
 | --- | --- | --- |
 | `password`, `totp_secret` | `${VAR}` | every other `$`; write `$${VAR}` for a literal `${VAR}` |
 | all other values | `${VAR}` or `$VAR` | write `$$` for a literal `$` |
 
-`siphon profile add` stores each value as a literal and escapes it if necessary, so
-`--password '${VAR}'` stores those characters. To store a reference to a password, use
-`env:VAR`. Profile names and other keys cannot hold a reference.
+`siphon profile add` stores each value as a literal and escapes it if necessary, so `--password '${VAR}'` stores those characters. To store a reference to a password, use `env:VAR`. Profile names and other keys cannot hold a reference.
 
-`keychain://` is always available; `awssm://` must be enabled under
-[`secrets`](#secrets). See [docs/OPS.md](OPS.md#secret-backends) for detail.
+`keychain://` is always available; `awssm://` must be enabled under [`secrets`](#secrets). See [docs/OPS.md](OPS.md#secret-backends) for detail.
 
 ## storage
 
@@ -135,13 +117,11 @@ storage:
   endpoint: ""            # optional: custom endpoint for MinIO / R2
 ```
 
-S3 credentials come from the standard AWS chain, never from config. Full detail:
-[docs/STORAGE.md](STORAGE.md).
+S3 credentials come from the standard AWS chain, never from config. Full detail: [docs/STORAGE.md](STORAGE.md).
 
 ## retention
 
-Drives `siphon dumps prune`. A profile's block **replaces** the defaults block
-wholesale. An empty/omitted policy keeps everything.
+Drives `siphon dumps prune`. A profile's block **replaces** the defaults block wholesale. An empty/omitted policy keeps everything.
 
 ```yaml
 defaults:
@@ -151,8 +131,7 @@ defaults:
     gfs: { daily: 7, weekly: 4, monthly: 6 }
 ```
 
-A chain is kept if it satisfies **any** active rule. Full detail:
-[docs/RETENTION.md](RETENTION.md).
+A chain is kept if it satisfies **any** active rule. Full detail: [docs/RETENTION.md](RETENTION.md).
 
 ## audit
 
@@ -166,8 +145,7 @@ audit:
 
 ## telemetry
 
-Opt-in aggregate per-op counts and error tallies (op name + outcome only — never
-identifying data). Off by default.
+Opt-in aggregate per-op counts and error tallies (op name + outcome only - never identifying data). Off by default.
 
 ```yaml
 telemetry:
@@ -177,8 +155,7 @@ telemetry:
 
 ## secrets
 
-Enables optional secret backends. `keychain://` works with no config; AWS
-Secrets Manager is gated here because constructing it loads AWS config.
+Enables optional secret backends. `keychain://` works with no config; AWS Secrets Manager is gated here because constructing it loads AWS config.
 
 ```yaml
 secrets:
@@ -199,5 +176,4 @@ groups:
     color: red                      # TUI accent
 ```
 
-`require_2fa` with no resolvable `totp_secret` fails closed. Full detail:
-[docs/OPS.md](OPS.md#2fa--group-gating).
+`require_2fa` with no resolvable `totp_secret` fails closed. Full detail: [docs/OPS.md](OPS.md#2fa--group-gating).

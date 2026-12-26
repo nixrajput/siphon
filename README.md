@@ -4,11 +4,11 @@
 
 **Sync any database, anywhere.**
 
-A single binary that turns the painful, error-prone sprawl of `pg_dump` → `pg_restore` shell scripts into a guided, observable workflow — with named profiles, integrity-checked dumps, and server-to-server streaming, across multiple database engines.
+A single binary that turns the painful, error-prone sprawl of `pg_dump` → `pg_restore` shell scripts into a guided, observable workflow - with named profiles, integrity-checked dumps, and server-to-server streaming, across multiple database engines.
 
 [![CI](https://github.com/nixrajput/siphon/actions/workflows/ci.yml/badge.svg)](https://github.com/nixrajput/siphon/actions/workflows/ci.yml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/nixrajput/siphon.svg)](https://pkg.go.dev/github.com/nixrajput/siphon)
-[![Go Version](https://img.shields.io/badge/go-1.27.4%2B-00ADD8?logo=go)](https://go.dev/dl/)
+[![Go Version](https://img.shields.io/badge/go-1.27.5%2B-00ADD8?logo=go)](https://go.dev/dl/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Status](https://img.shields.io/badge/status-1.0-brightgreen)](#features)
 
@@ -37,8 +37,8 @@ A single binary that turns the painful, error-prone sprawl of `pg_dump` → `pg_
 ## Why siphon
 
 - **One CLI, many databases.** Postgres, MySQL, and MariaDB all work today (MySQL and MariaDB share a common `_mysqlcommon` backend). The driver interface is engine-agnostic, so SQLite, MongoDB, SQL Server, and ClickHouse can follow.
-- **Native, not reimplemented.** siphon shells out to `pg_dump`/`pg_restore`, `mysqldump`/`mysql`, and `mariadb-dump`/`mariadb` for the actual data movement — you inherit 20+ years of correctness from the official tools, wrapped in a consistent UX.
-- **Integrity by default.** Every dump is checksummed (SHA-256) and recorded in a sidecar metadata file. `siphon verify` re-hashes the dump and flags corruption or tampering — and fails with a distinct exit code so CI can catch it.
+- **Native, not reimplemented.** siphon shells out to `pg_dump`/`pg_restore`, `mysqldump`/`mysql`, and `mariadb-dump`/`mariadb` for the actual data movement - you inherit 20+ years of correctness from the official tools, wrapped in a consistent UX.
+- **Integrity by default.** Every dump is checksummed (SHA-256) and recorded in a sidecar metadata file. `siphon verify` re-hashes the dump and flags corruption or tampering - and fails with a distinct exit code so CI can catch it.
 - **Built for scripts and humans.** A Cobra command tree with predictable flags and POSIX exit codes for automation; an interactive Bubble Tea dashboard when you invoke `siphon` bare.
 - **Named profiles + secret refs.** Store connection details once; with a secret ref like `env:VAR`, `keychain://<account>` (OS credential store), or `awssm://<id>#<key>` (AWS Secrets Manager), the password is resolved at runtime instead of being stored in config. (A value with no scheme is a literal, so don't commit a plaintext password.)
 - **Streaming sync.** `siphon sync src dst` pipes a backup straight into a restore with no intermediate file on disk.
@@ -46,23 +46,23 @@ A single binary that turns the painful, error-prone sprawl of `pg_dump` → `pg_
 ## Features
 
 - **Multi-engine, native tooling.** PostgreSQL, MySQL, and MariaDB, each driven by the official client tools (`pg_dump`/`pg_restore`, `mysqldump`/`mysql`, `mariadb-dump`/`mariadb`). The `Driver` interface is engine-agnostic, so more engines can follow.
-- **Core workflow.** `backup`, `restore`, `sync`, `verify`, `inspect`, and a `dumps` catalog — driven by named `profile`s and a single config file.
-- **Streaming sync.** `siphon sync src dst` pipes a backup straight into a restore through a bounded buffer — no intermediate file, with backpressure and failures propagated end to end.
+- **Core workflow.** `backup`, `restore`, `sync`, `verify`, `inspect`, and a `dumps` catalog - driven by named `profile`s and a single config file.
+- **Streaming sync.** `siphon sync src dst` pipes a backup straight into a restore through a bounded buffer - no intermediate file, with backpressure and failures propagated end to end.
 - **Incremental backup (experimental, MySQL and MariaDB only).** `backup --incremental --base <id>` captures the changes since a base from the binlog, and `restore` replays the chain in order. It can miss a change that was written while the full backup ran, so make full backups for data that matters. It is switched off for PostgreSQL, because it can lose changes there. See [docs/INCREMENTAL.md](docs/INCREMENTAL.md).
-- **Cross-engine sync.** `sync --cross-engine` introspects the source schema into a canonical model and maps types across engines (e.g. Postgres → MySQL) — see [docs/CROSS_ENGINE.md](docs/CROSS_ENGINE.md).
-- **CDC (continuous replication).** `siphon cdc` / `sync --continuous` tails the source's change stream and applies it to the target, with a snapshot→stream handoff, resumable state, same- and cross-engine — see [docs/CDC.md](docs/CDC.md).
+- **Cross-engine sync.** `sync --cross-engine` introspects the source schema into a canonical model and maps types across engines (e.g. Postgres → MySQL) - see [docs/CROSS_ENGINE.md](docs/CROSS_ENGINE.md).
+- **CDC (continuous replication).** `siphon cdc` / `sync --continuous` tails the source's change stream and applies it to the target, with a snapshot→stream handoff, resumable state, same- and cross-engine - see [docs/CDC.md](docs/CDC.md).
 - **Integrity by default.** Every dump is SHA-256 checksummed in a sidecar; `siphon verify` re-hashes and fails with a distinct exit code so CI catches corruption or tampering.
-- **Cloud storage.** Keep the dump catalog locally or in an S3 / S3-compatible bucket via a pluggable `storage.Store` backend (`storage:` config) — see [docs/STORAGE.md](docs/STORAGE.md).
-- **Retention.** Chain-aware pruning (`siphon dumps prune`) with keep-last-N / max-age / GFS rules and per-profile `retention:` config — see [docs/RETENTION.md](docs/RETENTION.md).
-- **Operational controls.** An append-only audit log of destructive ops, 2FA/group gating (typed confirmation and/or TOTP), opt-in aggregate telemetry, `siphon schedule` (recurring backups via crontab), and `siphon tunnel` (SSH local-forward via a bastion) — see [docs/OPS.md](docs/OPS.md).
+- **Cloud storage.** Keep the dump catalog locally or in an S3 / S3-compatible bucket via a pluggable `storage.Store` backend (`storage:` config) - see [docs/STORAGE.md](docs/STORAGE.md).
+- **Retention.** Chain-aware pruning (`siphon dumps prune`) with keep-last-N / max-age / GFS rules and per-profile `retention:` config - see [docs/RETENTION.md](docs/RETENTION.md).
+- **Operational controls.** An append-only audit log of destructive ops, 2FA/group gating (typed confirmation and/or TOTP), opt-in aggregate telemetry, `siphon schedule` (recurring backups via crontab), and `siphon tunnel` (SSH local-forward via a bastion) - see [docs/OPS.md](docs/OPS.md).
 - **Secret references.** Resolve passwords at runtime via `env:`, `keychain://` (OS credential store), or `awssm://` (AWS Secrets Manager) instead of storing them in config.
 - **Scripts and humans.** A predictable Cobra command tree with POSIX exit codes for automation, plus an interactive Bubble Tea dashboard (profiles · dumps · jobs) when you invoke `siphon` bare.
 - **Easy to install, signed.** Cross-platform binaries published via a tag-triggered release with SHA-256 checksums and cosign-keyless signatures, a checksum-verifying `curl | sh` install script, and docs at [siphon.nixrajput.com](https://siphon.nixrajput.com).
 
 ## Requirements
 
-- **[Go](https://go.dev/dl/) 1.27.4 or newer** - only needed to build from source; prebuilt binaries are available via the install script, Homebrew, and Scoop (see [Install](#install)).
-- **Database client tools** — siphon shells out to the native dump/restore tools; it does not embed a client. You only need the tools for the engines you actually use:
+- **[Go](https://go.dev/dl/) 1.27.5 or newer** - only needed to build from source; prebuilt binaries are available via the install script, Homebrew, and Scoop (see [Install](#install)).
+- **Database client tools** - siphon shells out to the native dump/restore tools; it does not embed a client. You only need the tools for the engines you actually use:
   - **PostgreSQL** profiles need `pg_dump`, `pg_restore`, `psql`.
   - **MySQL** profiles need `mysqldump`, `mysql`.
   - **MariaDB** profiles need `mariadb-dump`, `mariadb` (the renamed binaries shipped by MariaDB 10.5+; older installs that only ship `mysqldump`/`mysql` are not yet supported).
@@ -74,11 +74,11 @@ A single binary that turns the painful, error-prone sprawl of `pg_dump` → `pg_
   | Fedora/RHEL   | `sudo dnf install postgresql`                                                                                   | `sudo dnf install mysql mariadb`                     |
   | Windows       | Install the [EDB PostgreSQL](https://www.postgresql.org/download/windows/) package and add its `bin/` to `PATH` | Install the MySQL / MariaDB client and add to `PATH` |
 
-- **Docker** _(optional)_ — only needed to run the integration test suite (`make test-integration`).
+- **Docker** _(optional)_ - only needed to run the integration test suite (`make test-integration`).
 
 ## Install
 
-**Linux / macOS** — the install script downloads the right release binary and verifies its SHA-256 before installing:
+**Linux / macOS** - the install script downloads the right release binary and verifies its SHA-256 before installing:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nixrajput/siphon/main/scripts/install.sh | sh
@@ -99,7 +99,7 @@ scoop bucket add nixrajput https://github.com/nixrajput/scoop-bucket
 scoop install nixrajput/siphon
 ```
 
-**Prebuilt binaries** for every OS/arch are attached to each [release](https://github.com/nixrajput/siphon/releases), with a `checksums.txt` and a cosign keyless signature. Verify provenance — pin the issuer **and** the signer identity, or a forged Fulcio cert would still pass:
+**Prebuilt binaries** for every OS/arch are attached to each [release](https://github.com/nixrajput/siphon/releases), with a `checksums.txt` and a cosign keyless signature. Verify provenance - pin the issuer **and** the signer identity, or a forged Fulcio cert would still pass:
 
 ```bash
 cosign verify-blob \
@@ -200,7 +200,7 @@ profiles:
     sslmode: require
 ```
 
-Secret references are resolved at runtime, which keeps the password out of the config file when you use one. Supported schemes: `env:VAR` (environment variable), `keychain://<account>` or `keychain://<service>/<account>` (OS keychain — macOS Keychain / Windows Credential Manager / Linux Secret Service), and `awssm://<secret-id>` or `awssm://<secret-id>#<json-key>` (AWS Secrets Manager; enable with `secrets.awssm: true`). A value matching no scheme is treated as a literal — so a plaintext password lives in the file and should not be committed. See [docs/OPS.md](docs/OPS.md#secret-backends).
+Secret references are resolved at runtime, which keeps the password out of the config file when you use one. Supported schemes: `env:VAR` (environment variable), `keychain://<account>` or `keychain://<service>/<account>` (OS keychain - macOS Keychain / Windows Credential Manager / Linux Secret Service), and `awssm://<secret-id>` or `awssm://<secret-id>#<json-key>` (AWS Secrets Manager; enable with `secrets.awssm: true`). A value matching no scheme is treated as a literal - so a plaintext password lives in the file and should not be committed. See [docs/OPS.md](docs/OPS.md#secret-backends).
 
 Do not give a literal password to `siphon profile add --password`. The value is visible to other users in the process list and stays in your shell history, so siphon prints a warning. Pipe it in with `--password-stdin` (`printf '%s' "$DB_PASS" | siphon profile add prod --password-stdin ...`), or leave out both password flags and siphon prompts for it without echo when stdin is a terminal.
 
@@ -215,7 +215,7 @@ storage:
   endpoint: "" # optional: custom endpoint for MinIO / R2
 ```
 
-Credentials are resolved from the standard AWS chain (env vars, `~/.aws`, instance role) — never stored in the config file. See [docs/STORAGE.md](docs/STORAGE.md) for details.
+Credentials are resolved from the standard AWS chain (env vars, `~/.aws`, instance role) - never stored in the config file. See [docs/STORAGE.md](docs/STORAGE.md) for details.
 
 A `retention:` block (default + optional per-profile override) drives `siphon dumps prune`, which deletes old backups as whole chains so an incremental is never orphaned:
 
@@ -270,10 +270,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full contributor guide and [SECUR
 
 1.0 ships the full feature set above. Beyond it:
 
-- **More storage backends** — Google Cloud Storage and Azure Blob, on the existing pluggable `storage.Store` seam.
-- **More engines** — the engine-agnostic `Driver` interface leaves room for SQLite, MongoDB, SQL Server, and ClickHouse.
+- **More storage backends** - Google Cloud Storage and Azure Blob, on the existing pluggable `storage.Store` seam.
+- **More engines** - the engine-agnostic `Driver` interface leaves room for SQLite, MongoDB, SQL Server, and ClickHouse.
 
-Ideas and requests are welcome — [open an issue](https://github.com/nixrajput/siphon/issues).
+Ideas and requests are welcome - [open an issue](https://github.com/nixrajput/siphon/issues).
 
 ## Contributing
 
@@ -285,7 +285,7 @@ Concept docs: [docs/INCREMENTAL.md](docs/INCREMENTAL.md) (incremental backup + r
 
 ## Support
 
-siphon is free and open source. If it saves you time, you can support its continued development — every bit helps and is genuinely appreciated. ❤️
+siphon is free and open source. If it saves you time, you can support its continued development - every bit helps and is genuinely appreciated. ❤️
 
 <div align="center">
 
