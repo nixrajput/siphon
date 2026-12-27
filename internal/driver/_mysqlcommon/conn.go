@@ -1,6 +1,7 @@
 package mysqlcommon
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,6 +50,14 @@ var _ driver.CanonicalTransfer = (*Conn)(nil)
 // "mysql.connect" / "mariadb.connect", so errors name the right driver. The
 // three binary names (dump/client/binlog) are the only per-fork difference.
 func NewConn(ctx context.Context, p driver.Profile, dumpBinary, clientBinary, binlogBinary, connOp, engine string) (*Conn, error) {
+	if !slices.Contains(sslModes, p.SSLMode) {
+		return nil, &errs.Error{
+			Op:    connOp,
+			Code:  errs.CodeUser,
+			Cause: errors.New("unknown sslmode " + strconv.Quote(p.SSLMode)),
+			Hint:  "use one of:" + strings.Join(sslModes, " "),
+		}
+	}
 	db, err := Open(p)
 	if err != nil {
 		return nil, connErr(connOp, err)
@@ -58,6 +68,10 @@ func NewConn(ctx context.Context, p driver.Profile, dumpBinary, clientBinary, bi
 	}
 	return &Conn{db: db, p: p, dumpBinary: dumpBinary, clientBinary: clientBinary, binlogBinary: binlogBinary, engine: engine}, nil
 }
+
+// sslModes are the values of a profile. tlsParam and sslArgs read any other value as
+// "prefer", so a typing error would remove the protection. An empty value is "prefer".
+var sslModes = []string{"", "disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
 
 // connErr wraps a connection failure in the shape the harness asserts on
 // (errors.Is(err, errs.ErrConnectionFailed)), matching the postgres driver.
@@ -135,17 +149,18 @@ func BackupWith(ctx context.Context, binary string, p driver.Profile, opt driver
 	if err := checkDBName(binary+".backup", p.Database); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, binary, BuildDumpArgs(p, opt)...)
+	style, err := flagStyle(ctx, binary+".backup", binary, p.SSLMode)
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, binary, append(sslArgs(p.SSLMode, style), BuildDumpArgs(p, opt)...)...)
 	cmd.Env = withMySQLPwd(os.Environ(), p.Password)
 	cmd.Stdout = w
-	// Discard stderr directly. StderrPipe + a drain goroutine would race with
-	// cmd.Wait() (Wait closes the pipe once the process exits). Phase F will
-	// wire stderr through progress parsing for all drivers; until then,
-	// discarding is safe.
-	cmd.Stderr = io.Discard
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
-		return toolErr(binary, binary+".backup", err)
+		return withTLSHint(toolErr(binary, binary+".backup", err), stderr.String())
 	}
 	return nil
 }
@@ -156,13 +171,18 @@ func RestoreWith(ctx context.Context, binary string, p driver.Profile, opt drive
 	if err := checkDBName(binary+".restore", p.Database); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, binary, BuildRestoreArgs(p, opt)...)
+	style, err := flagStyle(ctx, binary+".restore", binary, p.SSLMode)
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, binary, append(sslArgs(p.SSLMode, style), BuildRestoreArgs(p, opt)...)...)
 	cmd.Env = withMySQLPwd(os.Environ(), p.Password)
 	cmd.Stdin = r
-	cmd.Stderr = io.Discard // don't leak client diagnostics to the user's terminal; Phase F captures these
+	var stderr bytes.Buffer // not shown to the user, except a TLS failure
+	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
-		return toolErr(binary, binary+".restore", err)
+		return withTLSHint(toolErr(binary, binary+".restore", err), stderr.String())
 	}
 	return nil
 }
@@ -189,6 +209,20 @@ func toolErr(binary, op string, err error) *errs.Error {
 		}
 	}
 	return &errs.Error{Op: op, Code: errs.CodeSystem, Cause: err}
+}
+
+// withTLSHint adds the tool's message when it is about TLS. A message about an SQL
+// statement has "at line" and can quote row data, so it stays out.
+func withTLSHint(e *errs.Error, stderr string) *errs.Error {
+	msg := strings.TrimSpace(stderr)
+	if !strings.Contains(strings.ToLower(msg), "ssl") || strings.Contains(msg, "at line") {
+		return e
+	}
+	if strings.Contains(msg, "CA certificate is required") {
+		msg += "; set ssl-ca to the CA certificate file in the [client] section of ~/.my.cnf"
+	}
+	e.Hint = msg
+	return e
 }
 
 // withMySQLPwd returns base with any pre-existing MYSQL_PWD entry removed and a

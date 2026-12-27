@@ -139,7 +139,8 @@ func RunCDC(parent context.Context, d Deps, opt SyncOpts) (<-chan jobs.Event, st
 
 	// CDC is destructive (it continuously applies changes to the target), so it
 	// runs through the same gate/audit seam as the other verbs.
-	done, err := guardedOp(parent, d, audit.OpSync, opt.From, opt.To)
+	done, err := guardedOp(parent, d, audit.OpSync, opt.From, opt.To,
+		access{EffectReads, opt.From}, access{EffectOverwrites, opt.To})
 	if err != nil {
 		return nil, "", err
 	}
@@ -175,6 +176,16 @@ func RunCDC(parent context.Context, d Deps, opt SyncOpts) (<-chan jobs.Event, st
 			dstXfer, ok := dstConn.(driver.CanonicalTransfer)
 			if !ok {
 				return cdcUnsupported(dst.Driver, "CanonicalTransfer")
+			}
+
+			if n, ok := srcConn.(driver.StreamSetupNoticer); ok {
+				notice, err := n.StreamSetupNotice(ctx)
+				if err != nil {
+					return err
+				}
+				if notice != "" {
+					emit(jobs.Event{Phase: jobs.PhaseWarn, Message: notice})
+				}
 			}
 
 			// Resume from prior state when present; otherwise capture a consistent

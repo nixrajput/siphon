@@ -1,13 +1,14 @@
 name: Release
 
-# Auto-releases when a version tag (vX.Y.Z) is pushed. GoReleaser builds the
-# cross-platform binaries, SHA-256 checksums, and cosign-keyless signatures,
+# Releases a version tag (vX.Y.Z). After a merge into main with a new VERSION,
+# the `tag` job in ci.yml creates the tag and starts this workflow on it. A tag
+# that a person pushes also starts it. GoReleaser builds the cross-platform binaries, SHA-256 checksums, and cosign-keyless signatures,
 # publishes a GitHub Release, and — when the tap repos + tokens exist — pushes
 # the Homebrew formula and Scoop manifest.
 #
 # A validation gate (test + lint + config check) runs first, so a broken tag
-# never publishes. workflow_dispatch runs a snapshot dry-run (no publish) to
-# rehearse a release without tagging.
+# never publishes. workflow_dispatch on a tag releases that tag. On a branch it
+# runs a snapshot dry-run (no publish) to rehearse a release without tagging.
 on:
   push:
     tags:
@@ -17,12 +18,20 @@ on:
 permissions:
   contents: read
 
+# One release at a time, in order, so an older version never finishes last and
+# overwrites the newer Homebrew cask and Scoop manifest.
+concurrency:
+  group: release-${{ github.ref_type }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   # Gate: the same checks CI runs, plus goreleaser config validation. The
   # release job depends on this, so a failing test/lint aborts before publish.
   validate:
     name: Validate
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,19 +44,20 @@ jobs:
       - name: Test
         run: go test ./... github.com/nixrajput/siphon/internal/driver/_mysqlcommon
       - name: Lint
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
-          version: v2.15.0 # match ci.yml; v2 is built with current Go (go.mod targets 1.27)
+          version: v2.16.0 # match ci.yml; v2 is built with current Go (go.mod targets 1.27)
       - name: GoReleaser check
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
-          version: v2.20.3
+          version: v2.20.6
           args: check
 
   release:
     name: Release
     needs: validate
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write # create the GitHub Release
       id-token: write # cosign keyless signing via GitHub OIDC
@@ -63,14 +73,14 @@ jobs:
           cache: true
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           # cosign v3 needs --bundle for sign-blob and stops writing the .sig/.pem
           # pair that install.sh and the README verify. Stay on v2 until both move.
-          cosign-release: v2.6.5
+          cosign-release: v2.6.6
 
-      # On a tag push: full release. On manual dispatch: snapshot dry-run that
-      # builds everything locally and publishes nothing (rehearsal).
+      # On a tag (pushed or dispatched): full release. On a branch: snapshot
+      # dry-run that builds everything locally and publishes nothing (rehearsal).
       - name: Set release args
         id: args
         env:
@@ -85,7 +95,7 @@ jobs:
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
-          version: v2.20.3
+          version: v2.20.6
           args: ${{ steps.args.outputs.args }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

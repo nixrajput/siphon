@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,7 +75,7 @@ type chainFakeDriver struct{ conn driver.Conn }
 
 func (d *chainFakeDriver) Name() string { return "fake" }
 func (d *chainFakeDriver) Capabilities() driver.Capabilities {
-	return driver.Capabilities{NativeStream: true}
+	return driver.Capabilities{NativeStream: true, Incremental: true}
 }
 func (d *chainFakeDriver) Connect(_ context.Context, _ driver.Profile) (driver.Conn, error) {
 	return d.conn, nil
@@ -341,5 +342,34 @@ func drainErr(t *testing.T, ch <-chan jobs.Event) error {
 			t.Fatal("job did not complete within 5 s")
 			return nil
 		}
+	}
+}
+
+// A chain from an older version still restores, with one warning, if its driver can no
+// longer take incremental backups.
+func TestRestoreChain_WarnsWhenSwitchedOff(t *testing.T) {
+	conn := &chainFakeConn{}
+	deps := seedThreeDumpChain(t, t.TempDir(), conn)
+	deps.Drivers = fakeGetter{d: noIncremental{&chainFakeDriver{conn: conn}}}
+	for dump, want := range map[string]int{"inc2": 1, "base": 0} {
+		ch, _, err := Restore(context.Background(), deps, RestoreOpts{Profile: "test", DumpID: dump})
+		if err != nil {
+			t.Fatal(err)
+		}
+		warnings := 0
+		for e := range ch {
+			if e.Err != nil {
+				t.Errorf("%s: %v", dump, e.Err)
+			}
+			if e.Phase == jobs.PhaseWarn && strings.Contains(e.Message, "changes can be missing") {
+				warnings++
+			}
+		}
+		if warnings != want {
+			t.Errorf("%s: %d warnings; want %d", dump, warnings, want)
+		}
+	}
+	if len(conn.applied) != 2 {
+		t.Errorf("%d changes applied; want both incrementals", len(conn.applied))
 	}
 }

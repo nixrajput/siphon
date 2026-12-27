@@ -8,10 +8,17 @@ on:
 permissions:
   contents: read
 
+# Never cancel: the tag job starts a release. Each push to main has its own group,
+# because a newer run would replace a waiting one, and its version would get no tag.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -20,9 +27,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
-          version: v2.15.0
+          version: v2.16.0
 
   test:
     name: Test (${{ matrix.os }})
@@ -32,6 +39,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,9 +69,9 @@ jobs:
           # Ubuntu's mariadb-client Conflicts with mysql-client-core, so it can't
           # co-install. Pull mariadb-dump/mariadb from MariaDB's official APT repo
           # (the repo's mariadb-client is built to coexist with MySQL's client).
-          # Pinned to the 2026-09-15 script. MariaDB lists its SHA-256 in its repository setup docs.
+          # Pinned to the 2026-12-01 script. MariaDB lists its SHA-256 in its repository setup docs.
           curl -fsSLo mariadb_repo_setup https://r.mariadb.com/downloads/mariadb_repo_setup
-          echo "b54c87edfe81b9837ef44a4a4f39383dd8df32776e6a18c0743a5d3ece044ac3  mariadb_repo_setup" | sha256sum -c -
+          echo "8481e29c97100ed53465c0444e35eba044085dd7cea9c20f2484d12e73528d16  mariadb_repo_setup" | sha256sum -c -
           # MaxScale has no repo for every new Ubuntu release (404 on 26.04), and CI needs only the client.
           sudo bash mariadb_repo_setup --skip-maxscale
           sudo apt-get update
@@ -73,3 +81,52 @@ jobs:
       - name: Integration tests (Ubuntu only — needs Docker)
         if: matrix.os == 'ubuntu-latest'
         run: go test -tags=integration ./... github.com/nixrajput/siphon/internal/driver/_mysqlcommon
+
+  # GitHub starts no workflow for a tag that GITHUB_TOKEN creates, so this job starts release.yml itself.
+  # The build must run in release.yml on the tag: install.sh and the README verify that cosign identity.
+  tag:
+    name: Tag new version
+    needs: [lint, test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'nixrajput/siphon'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: tag-new-version
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: write # create the tag
+      actions: write # start release.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tag and start the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(tr -d ' \r\n' < VERSION)
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::VERSION must be x.y.z, but it is '$version'."
+            exit 1
+          fi
+          tag="v$version"
+          # Not piped: a failed ls-remote must stop the job, not look like "no tags".
+          refs=$(git ls-remote --tags --refs origin)
+          tags=$(printf '%s\n' "$refs" | sed -nE 's|^.*refs/tags/(v[0-9]+\.[0-9]+\.[0-9]+)$|\1|p')
+          if printf '%s\n' "$tags" | grep -xF "$tag"; then
+            echo "The tag exists. Nothing to release."
+            exit 0
+          fi
+          highest=$(printf '%s\n%s\n' "$tags" "$tag" | sort -V | tail -n1)
+          if [ "$highest" != "$tag" ]; then
+            echo "::warning::$tag is lower than the existing tag $highest. Nothing to release."
+            exit 0
+          fi
+          # This call only creates. It fails if the tag exists, so it can never move a tag.
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" --silent
+          if ! gh workflow run release.yml --ref "$tag"; then
+            echo "::error::Tag $tag exists, but release.yml did not start. Run: gh workflow run release.yml --ref $tag"
+            exit 1
+          fi
+          echo "Tagged $GITHUB_SHA as $tag and started release.yml."

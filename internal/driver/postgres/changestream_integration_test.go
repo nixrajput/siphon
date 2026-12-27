@@ -4,6 +4,7 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -132,5 +133,80 @@ func TestStreamChanges_Bounded(t *testing.T) {
 		if _, ok := ch.Key["id"]; !ok {
 			t.Errorf("change[%d] key missing id: %+v", i, ch.Key)
 		}
+	}
+}
+
+// TestStreamChanges_ResumeMissesNothing stops a stream and starts it again from the
+// position that it returned, as cdc does. The position must never be ahead of what the
+// server sent, or the server skips the transactions in between.
+func TestStreamChanges_ResumeMissesNothing(t *testing.T) {
+	prof, cleanup := startLogicalPostgres(t)
+	defer cleanup()
+	ctx := context.Background()
+	db, err := openDB(prof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	conn := &Conn{db: db, p: prof}
+	exec := func(q string) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%.60s: %v", q, err)
+		}
+	}
+	// stream collects ids until it saw want of them, or for 10 seconds.
+	stream := func(from canonical.Position, want int) (canonical.Position, map[string]bool) {
+		t.Helper()
+		streamCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		seen := map[string]bool{}
+		pos, err := conn.StreamChanges(streamCtx, from, func(ch canonical.CanonicalChange) error {
+			seen[fmt.Sprint(ch.Values["id"])] = true
+			if len(seen) == want {
+				time.AfterFunc(time.Second, cancel) // let the commit message arrive
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pos, seen
+	}
+	exec("CREATE TABLE w(id int primary key, body text)")
+	pos, err := conn.CurrentPosition(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Two writers: the open transaction commits right after the stream stopped.
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO w SELECT g, 'open' FROM generate_series(1, 11) g"); err != nil {
+		t.Fatal(err)
+	}
+	exec("INSERT INTO w VALUES (100, 'other writer')")
+	pos, seen := stream(pos, 1)
+	if !seen["100"] || len(seen) != 1 {
+		t.Fatalf("first stream saw %v; want only 100", seen)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if pos, seen = stream(pos, 11); len(seen) < 11 {
+		t.Errorf("two writers: the resumed stream delivered %d of 11 rows", len(seen))
+	}
+
+	// A value that compresses well is much larger in the message than in the WAL.
+	exec("INSERT INTO w SELECT 200, repeat('x', 5000000)")
+	pos, seen = stream(pos, 1)
+	if !seen["200"] {
+		t.Fatalf("large value: saw %v; want 200", seen)
+	}
+	exec("INSERT INTO w VALUES (201, 'a'), (202, 'b'), (203, 'c')")
+	if _, seen = stream(pos, 3); !seen["201"] || !seen["202"] || !seen["203"] {
+		t.Errorf("after a large value: the resumed stream delivered %v; want 201, 202 and 203", seen)
 	}
 }

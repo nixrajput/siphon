@@ -5,6 +5,8 @@ package tui
 import (
 	"context"
 	"errors"
+	"regexp"
+	"strings"
 
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
@@ -139,15 +141,13 @@ func (d Dashboard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if errors.As(err, &se) {
 				hint = se.Hint
 			}
-			em := modals.NewError(err, hint)
-			d.errModal = &em
+			d.showError(err, hint)
 		case jobs.PhaseDone:
 			d.dumps.Reload()
 		}
 		return d, cmd
 	case ErrorMsg:
-		em := modals.NewError(msg.Err, msg.Hint)
-		d.errModal = &em
+		d.showError(msg.Err, msg.Hint)
 		return d, nil
 	}
 
@@ -223,7 +223,7 @@ func (d Dashboard) dispatchForm() tea.Cmd {
 		return func() tea.Msg {
 			ch, id, err := app.Backup(context.Background(), d.deps, opt)
 			if err != nil {
-				return ErrorMsg{Err: err, Hint: "check that the profile + secrets resolve"}
+				return ErrorMsg{Err: err, Hint: launchHint(err, "check that the profile + secrets resolve", "siphon backup "+shellQuote(opt.Profile))}
 			}
 			return JobChannelMsg{Channel: ch, JobID: id}
 		}
@@ -236,15 +236,47 @@ func (d Dashboard) dispatchForm() tea.Cmd {
 			DumpID:  d.restoreRes.DumpID,
 			Clean:   d.restoreRes.Clean,
 		}
+		command := "siphon restore " + shellQuote(opt.DumpID) + " --profile " + shellQuote(opt.Profile)
+		if opt.Clean {
+			command += " --clean"
+		}
 		return func() tea.Msg {
 			ch, id, err := app.Restore(context.Background(), d.deps, opt)
 			if err != nil {
-				return ErrorMsg{Err: err, Hint: "check that the dump + target profile resolve"}
+				return ErrorMsg{Err: err, Hint: launchHint(err, "check that the dump + target profile resolve", command)}
 			}
 			return JobChannelMsg{Channel: ch, JobID: id}
 		}
 	}
 	return nil
+}
+
+// launchHint shows the command that does the same outside the TUI if only a terminal
+// can confirm the operation.
+func launchHint(err error, hint, command string) string {
+	if errors.Is(err, errs.ErrNeedsTerminal) {
+		return "Quit siphon and run:\n" + command
+	}
+	if e := (*errs.Error)(nil); errors.As(err, &e) && e.Hint != "" {
+		return "" // the error already says what to do
+	}
+	return hint
+}
+
+var plainWord = regexp.MustCompile(`^[\w./:@%+=-]+$`)
+
+// shellQuote makes s one word in a POSIX shell.
+func shellQuote(s string) string {
+	if plainWord.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func (d *Dashboard) showError(err error, hint string) {
+	m, _ := modals.NewError(err, hint).Update(tea.WindowSizeMsg{Width: d.width})
+	em := m.(modals.ErrorModel)
+	d.errModal = &em
 }
 
 func (d *Dashboard) clearForm() {

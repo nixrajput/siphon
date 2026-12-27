@@ -1,12 +1,14 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 
 	"github.com/nixrajput/siphon/internal/driver"
 	"github.com/nixrajput/siphon/internal/errs"
@@ -19,31 +21,24 @@ func (c *Conn) Backup(ctx context.Context, opt driver.BackupOpts, w io.Writer) e
 	cmd := exec.CommandContext(ctx, "pg_dump", args...)
 	cmd.Env = append(os.Environ(), "PGPASSWORD="+c.p.Password)
 	cmd.Stdout = w
-	// Discard stderr directly. Using StderrPipe + a drain goroutine would race
-	// with cmd.Wait() (Wait closes the pipe once the process exits, which the
-	// os/exec docs warn must not happen before reads complete). Phase F will
-	// wire stderr through progress.go's parser; until then, discarding is safe.
-	cmd.Stderr = io.Discard
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 
 	if err := cmd.Start(); err != nil {
-		return toolMissingOrSystemErr("postgres.backup", err)
+		return toolMissingOrSystemErr("postgres.backup", err, "")
 	}
 	if err := cmd.Wait(); err != nil {
-		return &errs.Error{Op: "postgres.backup", Code: errs.CodeSystem, Cause: err}
+		return toolMissingOrSystemErr("postgres.backup", err, strings.TrimSpace(stderr.String()+oldToolHint(stderr.String())))
 	}
 	return nil
 }
 
 func buildBackupArgs(p driver.Profile, opt driver.BackupOpts) []string {
 	args := []string{
-		"-h", p.Host,
-		"-p", strconv.Itoa(p.Port),
-		"-U", p.User,
-		"-d", p.Database,
+		"-d", toolDSN(p),
 		"-Fc", // custom binary format
 		"-Z", strconv.Itoa(compressionLevel(opt.CompressionLevel)),
 		"--no-owner", "--no-acl",
-		"--verbose",
 	}
 	// NOTE: pg_dump's -j (parallel) requires directory format (-Fd); it is
 	// incompatible with the single-stream custom format (-Fc) siphon writes
@@ -77,7 +72,16 @@ func compressionLevel(n int) int {
 	return n
 }
 
-func toolMissingOrSystemErr(op string, err error) error {
+// oldToolHint is the fix for a libpq that took "system" for a file name, else "".
+func oldToolHint(stderr string) string {
+	if !strings.Contains(stderr, `root certificate file "system"`) {
+		return ""
+	}
+	return "verify-full without a root certificate file needs PostgreSQL client tools 16 or newer. " +
+		"With older tools, set PGSSLROOTCERT to the CA certificate file."
+}
+
+func toolMissingOrSystemErr(op string, err error, hint string) error {
 	if execErr, ok := err.(*exec.Error); ok && execErr.Err == exec.ErrNotFound {
 		return &errs.Error{
 			Op:    op,
@@ -86,7 +90,7 @@ func toolMissingOrSystemErr(op string, err error) error {
 			Hint:  "install postgresql client tools (brew install postgresql, apt install postgresql-client)",
 		}
 	}
-	return &errs.Error{Op: op, Code: errs.CodeSystem, Cause: err}
+	return &errs.Error{Op: op, Code: errs.CodeSystem, Cause: err, Hint: hint}
 }
 
 // progress.go intentionally separate so future stderr parsing has a clear home.

@@ -6,7 +6,7 @@ export const SITE_URL = "https://siphon.nixrajput.com";
 export const SITE_NAME = "siphon";
 export const SITE_TAGLINE = "Sync any database, anywhere.";
 export const SITE_DESCRIPTION =
-  "A single binary that turns the painful sprawl of pg_dump → pg_restore shell scripts into a guided, observable workflow — backup, restore, sync, incremental, cross-engine, and CDC across PostgreSQL, MySQL, and MariaDB.";
+  "A single binary that turns the painful sprawl of pg_dump → pg_restore shell scripts into a guided, observable workflow — backup, restore, sync, cross-engine, and CDC across PostgreSQL, MySQL, and MariaDB.";
 
 // GitHub owner + repo, used for live stats and links.
 export const GH_OWNER = "nixrajput";

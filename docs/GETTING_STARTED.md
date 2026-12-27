@@ -1,8 +1,6 @@
 # Getting started
 
-This walks from install to your first backup, restore, and sync. It assumes you
-have the native client tools for your engine on `PATH` (siphon shells out to
-them — `pg_dump`/`pg_restore`, `mysqldump`/`mysql`, or `mariadb-dump`/`mariadb`).
+This walks from install to your first backup, restore, and sync. It assumes you have the native client tools for your engine on `PATH` (siphon shells out to them - `pg_dump`/`pg_restore`, `mysqldump`/`mysql`, or `mariadb-dump`/`mariadb`).
 
 ## Table of contents
 
@@ -21,8 +19,12 @@ them — `pg_dump`/`pg_restore`, `mysqldump`/`mysql`, or `mariadb-dump`/`mariadb
 # Linux / macOS
 curl -fsSL https://raw.githubusercontent.com/nixrajput/siphon/main/scripts/install.sh | sh
 
-brew install nixrajput/siphon/siphon   # Homebrew
-scoop install siphon                   # Scoop (Windows)
+# Homebrew
+brew install nixrajput/tap/siphon
+
+# Scoop (Windows)
+scoop bucket add nixrajput https://github.com/nixrajput/scoop-bucket
+scoop install nixrajput/siphon
 ```
 
 Confirm it's on your `PATH`:
@@ -33,8 +35,7 @@ siphon --version
 
 ## Register a profile
 
-A profile is a named connection. Store the password as a **secret reference**
-(`env:`, `keychain://`, `awssm://`) so the config file never holds plaintext.
+A profile is a named connection. Store the password as a **secret reference** (`env:`, `keychain://`, `awssm://`) so the config file never holds plaintext.
 
 ```bash
 export PROD_DB_PASS='…'
@@ -64,8 +65,7 @@ siphon backup prod       # writes a checksummed dump to the catalog
 siphon dumps list        # newest first; note the dump id
 ```
 
-Each dump is a single file prefixed with a metadata envelope and recorded with a
-SHA-256 checksum in a sidecar.
+Each dump is a single file prefixed with a metadata envelope and recorded with a SHA-256 checksum in a sidecar.
 
 ## Verify
 
@@ -73,8 +73,7 @@ SHA-256 checksum in a sidecar.
 siphon verify <dump-id>  # re-hashes the dump against its recorded checksum
 ```
 
-A mismatch exits with the integrity code (see below), so CI can catch corruption
-or tampering.
+A mismatch exits with the integrity code (see below), so CI can catch corruption or tampering.
 
 ## Restore
 
@@ -82,20 +81,17 @@ or tampering.
 siphon restore --profile staging --dump <dump-id> --clean
 ```
 
-`--clean` drops and recreates objects before loading. For an incremental dump,
-`restore` resolves and replays the whole base→incremental chain in order.
+`--clean` drops and recreates objects before loading. For an incremental dump, `restore` resolves and replays the whole base→incremental chain in order.
 
 ## Sync
 
-Back up the source and restore into the target in one streamed pass — no
-intermediate file on disk:
+Back up the source and restore into the target in one streamed pass - no intermediate file on disk:
 
 ```bash
 siphon sync prod staging
 ```
 
-A backup failure propagates to the restore side, so a truncated dump is never
-committed as if it were clean.
+A backup failure propagates to the restore side, so a truncated dump is never committed as if it were clean.
 
 ## Exit codes
 
@@ -113,9 +109,7 @@ So `siphon backup prod && upload-somewhere` only uploads on a clean backup.
 
 ## Where to go next
 
-- [Configuration reference](CONFIGURATION.md) — the full config-file schema.
-- [Incremental backup](INCREMENTAL.md), [cross-engine sync](CROSS_ENGINE.md),
-  and [CDC](CDC.md) — the advanced transfer modes.
-- [Storage backends](STORAGE.md) and [retention](RETENTION.md) — where dumps
-  live and how they're pruned.
-- [Operational features](OPS.md) — audit log, 2FA, telemetry, schedule, tunnel.
+- [Configuration reference](CONFIGURATION.md) - the full config-file schema.
+- [Incremental backup](INCREMENTAL.md), [cross-engine sync](CROSS_ENGINE.md), and [CDC](CDC.md) - the advanced transfer modes.
+- [Storage backends](STORAGE.md) and [retention](RETENTION.md) - where dumps live and how they're pruned.
+- [Operational features](OPS.md) - audit log, 2FA, telemetry, schedule, tunnel.

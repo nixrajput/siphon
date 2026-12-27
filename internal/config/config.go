@@ -20,6 +20,11 @@ type Config struct {
 	Secrets   SecretsConfig            `yaml:"secrets"`
 	Profiles  map[string]ProfileConfig `yaml:"profiles"`
 	Groups    map[string]GroupConfig   `yaml:"groups"`
+
+	// What Load read: the file with its references, and the values they resolved to.
+	// Save compares against both to keep every value that did not change.
+	source *yaml.Node
+	loaded *yaml.Node
 }
 
 // AuditConfig controls the append-only audit log of destructive operations.
@@ -169,9 +174,8 @@ type GroupConfig struct {
 }
 
 // Load reads and parses the config file. Returns an empty Config if the
-// file does not exist (first-run case). Env-var interpolation (${VAR}) is
-// performed BEFORE YAML parsing so values resolve to their interpolated
-// form in the typed struct.
+// file does not exist (first-run case). The returned values have their
+// environment references resolved (see expand). Save writes the references back.
 func Load() (*Config, error) {
 	path := Path()
 	raw, err := os.ReadFile(path)
@@ -186,14 +190,27 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
 
-	expanded := os.ExpandEnv(string(raw))
+	return parse(raw)
+}
+
+func parse(raw []byte) (*Config, error) {
+	raw = hideBraces(raw)
+	var source, expanded yaml.Node
+	for _, n := range []*yaml.Node{&source, &expanded} {
+		if err := yaml.Unmarshal(raw, n); err != nil {
+			return nil, fmt.Errorf("yaml parse: %w", err)
+		}
+	}
+	mapScalars(&expanded, "", showAndExpand)
 
 	cfg := &Config{
 		Profiles: map[string]ProfileConfig{},
 		Groups:   map[string]GroupConfig{},
 	}
-	if err := yaml.Unmarshal([]byte(expanded), cfg); err != nil {
-		return nil, fmt.Errorf("yaml parse: %w", err)
+	if !expanded.IsZero() { // zero for an empty file
+		if err := expanded.Decode(cfg); err != nil {
+			return nil, fmt.Errorf("yaml parse: %w", err)
+		}
 	}
 
 	// Populate Name on each ProfileConfig from its map key. This lets
@@ -216,6 +233,13 @@ func Load() (*Config, error) {
 		}
 	}
 
+	if len(source.Content) == 1 && source.Content[0].Kind == yaml.MappingNode {
+		cfg.source = &source
+	}
+	cfg.loaded = &yaml.Node{}
+	if err := cfg.loaded.Encode(cfg); err != nil {
+		return nil, fmt.Errorf("yaml marshal: %w", err)
+	}
 	return cfg, nil
 }
 
@@ -230,18 +254,47 @@ func (c *Config) EffectiveRetention(profile string) *RetentionConfig {
 }
 
 // Save writes cfg to the configured Path, creating directories as needed.
+// A value that did not change since Load keeps its text in the file.
 // Note: Name is yaml:"-" so it is not serialized — the map key is the
 // canonical source of a profile's name on disk.
 func Save(cfg *Config) error {
+	var after, out yaml.Node
+	for _, n := range []*yaml.Node{&after, &out} {
+		if err := n.Encode(cfg); err != nil {
+			return fmt.Errorf("yaml marshal: %w", err)
+		}
+	}
+	if cfg.source != nil {
+		patch(cfg.source.Content[0], cfg.loaded, &out)
+		out = *cfg.source
+	} else {
+		mapScalars(&out, "", escape)
+	}
+	body, err := yaml.Marshal(&out)
+	if err != nil {
+		return fmt.Errorf("yaml marshal: %w", err)
+	}
+	body = showBraces(body)
+
+	// Read the result back before it replaces the file. A change can be impossible to
+	// write, for example the removal of a profile whose YAML anchor another one uses.
+	written, err := parse(body)
+	if err != nil {
+		return fmt.Errorf("config file not changed, edit it by hand: %w", err)
+	}
+	if !sameNode(written.loaded, &after) {
+		return errors.New("config file not changed, edit it by hand: this change would alter other values")
+	}
+
 	path := Path()
 	if err := os.MkdirAll(parentDir(path), 0o700); err != nil {
 		return fmt.Errorf("mkdir config: %w", err)
 	}
-	body, err := yaml.Marshal(cfg)
-	if err != nil {
-		return fmt.Errorf("yaml marshal: %w", err)
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		return err
 	}
-	return os.WriteFile(path, body, 0o600)
+	cfg.source, cfg.loaded = written.source, written.loaded
+	return nil
 }
 
 func parentDir(path string) string {

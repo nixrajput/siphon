@@ -13,8 +13,8 @@ func TestBuildBackupArgs_Defaults(t *testing.T) {
 		driver.BackupOpts{},
 	)
 	want := []string{
-		"-h", "h", "-p", "5432", "-U", "u", "-d", "d",
-		"-Fc", "-Z", "1", "--no-owner", "--no-acl", "--verbose",
+		"-d", "host=h port=5432 user=u dbname=d",
+		"-Fc", "-Z", "1", "--no-owner", "--no-acl",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v; want %v", got, want)
@@ -34,8 +34,8 @@ func TestBuildBackupArgs_TablesAndParallelIgnored(t *testing.T) {
 		},
 	)
 	want := []string{
-		"-h", "h", "-p", "5432", "-U", "u", "-d", "d",
-		"-Fc", "-Z", "1", "--no-owner", "--no-acl", "--verbose",
+		"-d", "host=h port=5432 user=u dbname=d",
+		"-Fc", "-Z", "1", "--no-owner", "--no-acl",
 		"-t", "users", "-t", "orders",
 		"-T", "logs",
 		"--exclude-table-data", "audit",
