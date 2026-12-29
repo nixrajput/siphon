@@ -35,7 +35,7 @@ Follow Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `ci:`, `test:`,
 
 A merge into `main` that raises `VERSION` releases that version. Nobody needs to push a tag.
 
-1. The pull request raises `VERSION` (plain `x.y.z`) and adds the `CHANGELOG.md` entry. A pull request that changes only `.github/`, `.claude/`, `.githooks/` or the contributor docs needs no new version, and its merge releases nothing. The same holds for a pull request from Dependabot. Its updates ship with the next release.
+1. The pull request raises `VERSION` (plain `x.y.z`) and adds the `CHANGELOG.md` entry. A pull request that changes only `.github/`, `.claude/`, `.githooks/`, `.gitattributes` or the contributor docs needs no new version, and its merge releases nothing. The same holds for a pull request from Dependabot. Its updates ship with the next release.
 2. After the merge, CI runs on `main`. When Lint and Test pass on all three systems, the `Tag new version` job creates the tag `vX.Y.Z` on the tested commit and starts `release.yml` on that tag.
 3. `release.yml` runs lint and the unit tests again, then builds, signs and publishes to GitHub Releases, the Homebrew tap and the Scoop bucket.
 
