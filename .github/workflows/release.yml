@@ -40,13 +40,14 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod # reproducible: pin the toolchain to go.mod
-          cache: true
+          cache: false
       - name: Test
         run: go test ./... github.com/nixrajput/siphon/internal/driver/_mysqlcommon
       - name: Lint
         uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: v2.16.0 # match ci.yml; v2 is built with current Go (go.mod targets 1.27)
+          skip-cache: true
       - name: GoReleaser check
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -70,7 +71,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod # reproducible: pin the toolchain to go.mod
-          cache: true
+          cache: false
 
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
