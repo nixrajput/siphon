@@ -26,7 +26,7 @@ flowchart TD
 | `cmd/siphon` | The entry point. It only calls `internal/cli`. |
 | `internal/cli` | The commands. `buildDeps` in `root.go` connects all parts. |
 | `internal/tui` | The dashboard. It opens when you run `siphon` without a command. |
-| `internal/app` | One function per operation, used by the commands and the dashboard. |
+| `internal/app` | The main operations, such as backup, restore and sync. The commands use them, and the dashboard uses backup and restore. |
 | `internal/driver` | The driver contract, the registry and one package per engine. |
 | `internal/canonical` | Tables, rows and changes in a form that is the same for all engines (the canonical form). |
 | `internal/dumps` | The catalog, the dump header, backup chains and retention. |
@@ -50,14 +50,14 @@ Backup, restore and sync start the same way:
 
 ### Dump
 
-1. The driver connects and starts the dump tool. The output goes to a temporary file.
+1. The driver connects. For a full dump it starts the dump tool. For an incremental dump it reads the changes since the base dump. The output goes to a temporary file.
 2. siphon puts a header of 4 KB before the dump. The header names the engine and the type of the dump.
 3. The header and the dump go to the storage in one stream. siphon computes a SHA-256 checksum on the way.
 4. siphon writes the metadata file last. The catalog lists dumps by their metadata, so an unfinished dump is not in the list.
 
 ### Restore
 
-1. The catalog finds the chain of the dump. A full backup is a chain with one dump.
+1. Before the gate asks, the catalog finds the chain of the dump. A full backup is a chain with one dump.
 2. For each dump, siphon reads the header and compares its engine with the engine of the target.
 3. A full dump goes as a stream to the restore tool of the driver. The changes of an incremental dump are applied one by one.
 
@@ -101,7 +101,7 @@ Each dump has two objects: `<id>.dump` and `<id>.meta.json`. The names are the s
 | New database engine | [DRIVERS.md](DRIVERS.md), then `internal/app/drivers.go` |
 | New command or flag | `internal/cli`, and `internal/app` for the work behind it |
 | New dashboard panel or form | `internal/tui/panels` or `internal/tui/modals` |
-| New storage type | `internal/storage/store.go`, then `buildStore` in `internal/cli/root.go`. Run the shared tests in `internal/storage/suite.go`. |
+| New storage type | `internal/storage/store.go`, then `StorageConfig` in `internal/config/config.go` and `buildStore` in `internal/cli/root.go`. Run the shared tests in `internal/storage/suite.go`. |
 | New config field | `internal/config/config.go` and [CONFIGURATION.md](CONFIGURATION.md) |
-| New column type for cross-engine sync | `internal/canonical/canonical.go` and `inspect_schema.go` of each driver |
+| New column type for cross-engine sync | `internal/canonical/canonical.go`, and `inspect_schema.go` in `internal/driver/postgres` and `internal/driver/_mysqlcommon` |
 | New page on the website | A file in `docs/` and an entry in `NAV` in `web/lib/docs.ts` |

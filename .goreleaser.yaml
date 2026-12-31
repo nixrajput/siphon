@@ -95,7 +95,7 @@ homebrew_casks:
     skip_upload: auto
 
 # Scoop bucket (Windows). Publishes to the shared bucket (nixrajput/scoop-bucket)
-# via SCOOP_TAP_GITHUB_TOKEN; same skip_upload: auto tolerance as brew. Keep the
+# via SCOOP_TAP_GITHUB_TOKEN. skip_upload: auto works as for the cask. Keep the
 # manifest in the root: with a `bucket/` folder there, Scoop ignores the root.
 scoops:
   - name: siphon
