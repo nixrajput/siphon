@@ -50,7 +50,7 @@ Never delete or move the tag. Find the case and start again from there:
 - **CI failed on `main`, so there is no tag.** If GitHub had no free runner ("The job was not acquired by Runner"), re-run the failed jobs of that CI run. The tag job runs after them. If a test failed, merge a fix. The version has no tag yet, so the merge of the fix releases it.
 - **The release job stopped at the key or at a token of the release app.** Nothing is published. Repair what the error names, as in [The release app](#the-release-app), and re-run the failed jobs.
 - **The tag exists, but nothing is published.** Re-run the failed jobs of the Release run, or run `gh workflow run release.yml --ref vX.Y.Z`. If the failed run left a draft release, delete the draft.
-- **The GitHub release is published, but the Homebrew or Scoop push failed.** GoReleaser does not replace published files, so a new run stops at the upload. Run `gh release delete vX.Y.Z --yes` without `--cleanup-tag`, then `gh workflow run release.yml --ref vX.Y.Z`. CAUTION: The downloads of that version are missing until the new run ends.
+- **The GitHub release is published, but the Homebrew or Scoop push failed.** Do not delete the release, and do not run its tag again. GoReleaser does not replace published files, so a new run stops at the upload. Repair the cause, then release a new version: merge a pull request that raises `VERSION` and adds the `CHANGELOG.md` entry. The new release updates the Homebrew tap and the Scoop bucket.
 
 ### The release app
 
@@ -77,7 +77,7 @@ To set it up, make the environment with its rules first, and store the key only 
 
 To change the key, once a year:
 
-1. Open the app at <https://github.com/settings/apps> and select "Generate a private key". Save the content of the file in a password manager.
+1. Open the app at <https://github.com/settings/apps>. Select "Edit", "Credentials", "Key pairs" and "New key". Save the content of the file in a password manager.
 2. Replace the secret `RELEASES_APP_PRIVATE_KEY` in the environment `release-packages` of each repo that uses the key.
 3. Delete the old key on the page of the app. Then delete the downloaded file.
 
