@@ -1,7 +1,7 @@
 # GoReleaser v2 configuration — https://goreleaser.com
 # Drives the release: cross-platform binaries, archives, SHA-256 checksums,
-# cosign-keyless signatures, a GitHub Release, and (when the tap repos +
-# token exist) a Homebrew formula and Scoop manifest.
+# cosign-keyless signatures, a GitHub Release, a Homebrew cask and a Scoop
+# manifest.
 #
 # Run locally (no publish): goreleaser release --snapshot --clean
 # Validate config:          goreleaser check
@@ -76,13 +76,12 @@ release:
     name: siphon
   prerelease: auto # tags like v1.0.0-rc1 → marked prerelease automatically
 
-# Homebrew cask. Publishes to the shared tap (nixrajput/homebrew-tap) using a
-# PAT in HOMEBREW_TAP_GITHUB_TOKEN. GoReleaser writes only Casks/siphon.rb
-# there, so the files of other tools stay. skip_upload: auto means snapshots and
-# prereleases do NOT push the cask, so the core release succeeds even before
-# the tap repo / token exist. GoReleaser v2 renamed `brews` → `homebrew_casks`;
-# a cask is the right model for a prebuilt binary (declare it via `binaries`
-# rather than an imperative formula install block).
+# Homebrew cask. Publishes to the shared tap (nixrajput/homebrew-tap) with the
+# GitHub App token that release.yml puts in HOMEBREW_TAP_GITHUB_TOKEN. GoReleaser
+# writes only Casks/siphon.rb there, so the files of other tools stay.
+# skip_upload: auto means that prereleases do not push the cask. A cask is the
+# right model for a prebuilt binary (declare it via `binaries` rather than an
+# imperative formula install block).
 homebrew_casks:
   - name: siphon
     binaries:
@@ -96,7 +95,7 @@ homebrew_casks:
     skip_upload: auto
 
 # Scoop bucket (Windows). Publishes to the shared bucket (nixrajput/scoop-bucket)
-# via SCOOP_TAP_GITHUB_TOKEN; same skip_upload: auto tolerance as brew. Keep the
+# via SCOOP_TAP_GITHUB_TOKEN. skip_upload: auto works as for the cask. Keep the
 # manifest in the root: with a `bucket/` folder there, Scoop ignores the root.
 scoops:
   - name: siphon

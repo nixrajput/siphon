@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.0.10]
+
+### Security
+
+- Update `js-yaml` to 3.15.3 in the website.
+
+### Added
+
+- `docs/architecture.md` shows the parts of siphon, how data moves through them, and where to start for a change.
+
+### Changed
+
+- The support links are now GitHub Sponsors, Ko-fi and Buy Me a Coffee.
+
 ## [1.0.9]
 
 ### Security

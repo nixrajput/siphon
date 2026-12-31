@@ -53,8 +53,7 @@ Pushes to `main` then deploy production; PRs get preview deployments.
 
 The release tooling in the repo root (`.goreleaser.yaml`, `.github/workflows/release.yml`, `scripts/install.sh`) is wired but needs these account-level actions before a `v1.0.0` release publishes everywhere:
 
-- [ ] **Tag and push `v1.0.0`** - triggers the release workflow (cross-platform binaries, checksums, cosign-keyless signatures, GitHub Release). This alone works with no further setup; `skip_upload: auto` means the brew/scoop steps no-op until their repos+tokens exist.
-- [ ] **Homebrew tap** - the cask goes to the shared public tap `nixrajput/homebrew-tap`. Create a fine-grained PAT for that repo only, with "Contents: Read and write", and add it as the `HOMEBREW_TAP_GITHUB_TOKEN` secret on this repo. Then a release updates `brew install nixrajput/tap/siphon`.
-- [ ] **Scoop bucket** - the manifest goes to the shared public bucket `nixrajput/scoop-bucket`. Create a fine-grained PAT for that repo only, with "Contents: Read and write", and add it as the `SCOOP_TAP_GITHUB_TOKEN` secret on this repo.
+- [ ] **Tag and push `v1.0.0`** - triggers the release workflow (cross-platform binaries, checksums, cosign-keyless signatures, GitHub Release). Do the next item first: without the key and the client ID of the release app, the release stops before it publishes.
+- [ ] **Homebrew tap and Scoop bucket** - a release writes to the shared public repos `nixrajput/homebrew-tap` and `nixrajput/scoop-bucket` with a GitHub App. Set up the environment `release-packages` as CONTRIBUTING.md, "The release app", says.
 - [ ] **Actions permissions** - ensure the repo's Actions can use `contents: write` + `id-token: write` (already requested in the workflow; org settings may need to allow it).
 - [ ] **Vercel** - the steps above, to publish this site.
