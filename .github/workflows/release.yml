@@ -3,12 +3,12 @@ name: Release
 # Releases a version tag (vX.Y.Z). After a merge into main with a new VERSION,
 # the `tag` job in ci.yml creates the tag and starts this workflow on it. A tag
 # that a person pushes also starts it. GoReleaser builds the cross-platform binaries, SHA-256 checksums, and cosign-keyless signatures,
-# publishes a GitHub Release, and — when the tap repos + tokens exist — pushes
-# the Homebrew formula and Scoop manifest.
+# publishes a GitHub Release, and pushes the Homebrew cask and the Scoop manifest
+# with short-lived tokens of a GitHub App (CONTRIBUTING.md, "The release app").
 #
 # A validation gate (test + lint + config check) runs first, so a broken tag
 # never publishes. workflow_dispatch on a tag releases that tag. On a branch it
-# runs a snapshot dry-run (no publish) to rehearse a release without tagging.
+# runs the `rehearse` job instead: a snapshot that publishes nothing.
 on:
   push:
     tags:
@@ -57,53 +57,111 @@ jobs:
   release:
     name: Release
     needs: validate
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 30 # must stay below 60: the tokens of the app live one hour
+    environment: release-packages
     permissions:
       contents: write # create the GitHub Release
       id-token: write # cosign keyless signing via GitHub OIDC
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-          persist-credentials: false # don't leave the token in .git/config # GoReleaser needs full history + tags for the changelog
+          fetch-depth: 0 # GoReleaser needs full history + tags for the changelog
+          persist-credentials: false # don't leave the token in .git/config
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      # Before anything of the tagged commit runs: .goreleaser.yaml can hold a hook, and this job can read the key.
+      # The full ref name, because a tag named `origin/main` would win over the branch.
+      # The version, because an old commit of main with a tag v99.0.0 would become the newest release.
+      - name: Check the commit and the version of the tag
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          main=refs/remotes/origin/main
+          git show-ref --verify --quiet "$main" || fail "The branch main was not fetched, so the commit of $GITHUB_REF_NAME cannot be checked."
+          git merge-base --is-ancestor HEAD "$main" || fail "The commit of $GITHUB_REF_NAME is not on main. Nothing was released."
+          version=$(tr -d ' \r\n' < VERSION) || fail "The commit of $GITHUB_REF_NAME has no VERSION file. Nothing was released."
+          case $GITHUB_REF_NAME in
+            "v$version" | "v$version"-?*) ;;
+            *) fail "The tag is $GITHUB_REF_NAME, but VERSION has $version. Nothing was released." ;;
+          esac
+          echo "The commit of $GITHUB_REF_NAME is on main, and its version is $version."
+
+      - &setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod # reproducible: pin the toolchain to go.mod
           cache: false
 
-      - name: Install cosign
+      - &cosign
+        name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           # cosign v3 needs --bundle for sign-blob and stops writing the .sig/.pem
           # pair that install.sh and the README verify. Stay on v2 until both move.
           cosign-release: v2.6.6
 
-      # On a tag (pushed or dispatched): full release. On a branch: snapshot
-      # dry-run that builds everything locally and publishes nothing (rehearsal).
-      - name: Set release args
-        id: args
+      # Without a key, the token steps would try OpenID Connect, and their error would not name the secret.
+      - name: Check that the key and the client ID of the app are stored
         env:
-          REF_TYPE: ${{ github.ref_type }}
+          CLIENT_ID: ${{ vars.RELEASES_APP_CLIENT_ID }}
+          HAS_KEY: ${{ secrets.RELEASES_APP_PRIVATE_KEY != '' }}
         run: |
-          if [ "$REF_TYPE" = "tag" ]; then
-            echo "args=release --clean" >> "$GITHUB_OUTPUT"
-          else
-            echo "args=release --clean --snapshot" >> "$GITHUB_OUTPUT"
-          fi
+          fail() { echo "::error::The environment release-packages has no $1. See CONTRIBUTING.md, 'The release app'."; exit 1; }
+          [ -n "$CLIENT_ID" ] || fail "variable RELEASES_APP_CLIENT_ID"
+          [ "$HAS_KEY" = true ] || fail "secret RELEASES_APP_PRIVATE_KEY"
+
+      # One token per repo. Both steps run before GoReleaser, so a refused token stops the job before it publishes.
+      - name: Make a token for the Homebrew tap
+        id: homebrew
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASES_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASES_APP_PRIVATE_KEY }}
+          owner: nixrajput
+          repositories: homebrew-tap
+          permission-contents: write
+      - name: Make a token for the Scoop bucket
+        id: scoop
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASES_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASES_APP_PRIVATE_KEY }}
+          owner: nixrajput
+          repositories: scoop-bucket
+          permission-contents: write
 
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.6
-          args: ${{ steps.args.outputs.args }}
+          args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Tap-push tokens. These secrets may be unset on early releases; a
-          # GitHub Actions secret expression yields "" when absent, so the
-          # GoReleaser token template still resolves and skip_upload: auto
-          # quietly skips the brew/scoop push instead of erroring. Provision
-          # these (PATs with repo scope on the tap repos) to enable publishing.
-          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
-          SCOOP_TAP_GITHUB_TOKEN: ${{ secrets.SCOOP_TAP_GITHUB_TOKEN }}
+          HOMEBREW_TAP_GITHUB_TOKEN: ${{ steps.homebrew.outputs.token }}
+          SCOOP_TAP_GITHUB_TOKEN: ${{ steps.scoop.outputs.token }}
+
+  # A separate job, because the environment above refuses a branch. It gets no key and no token of the app.
+  rehearse:
+    name: Rehearse
+    needs: validate
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # a snapshot signs its checksums too
+    steps:
+      - *checkout
+      - *setup-go
+      - *cosign
+      - name: Run GoReleaser without publishing
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.6
+          args: release --clean --snapshot
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # .goreleaser.yaml reads both names, so they must exist.
+          HOMEBREW_TAP_GITHUB_TOKEN: ""
+          SCOOP_TAP_GITHUB_TOKEN: ""

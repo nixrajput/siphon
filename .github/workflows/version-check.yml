@@ -36,7 +36,7 @@ jobs:
           pr=$(tr -d ' \r\n' < VERSION)
           # If VERSION doesn't exist on the base yet (the PR that introduces it),
           # treat the base as 0.0.0 so any real version passes the bump check.
-          base=$(git show "origin/$BASE_REF:VERSION" 2>/dev/null | tr -d ' \r\n' || true)
+          base=$(git show "refs/remotes/origin/$BASE_REF:VERSION" 2>/dev/null | tr -d ' \r\n' || true)
           base=${base:-0.0.0}
           echo "pr=$pr" >> "$GITHUB_OUTPUT"
           echo "base=$base" >> "$GITHUB_OUTPUT"
@@ -51,7 +51,7 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          changed=$(git diff --no-renames --name-only "origin/$BASE_REF...HEAD")
+          changed=$(git diff --no-renames --name-only "refs/remotes/origin/$BASE_REF...HEAD")
           echo "changed files:"; printf '%s\n' "$changed" | sed 's/^/  /'
           # Counted, not `grep -qv`: the inverted-match exit code varies between
           # grep implementations, and a wrong answer here either blocks every PR
