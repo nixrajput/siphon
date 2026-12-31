@@ -34,5 +34,4 @@ export const FUNDING = [
   { label: "GitHub Sponsors", url: "https://github.com/sponsors/nixrajput" },
   { label: "Ko-fi", url: "https://ko-fi.com/nixrajput" },
   { label: "Buy Me a Coffee", url: "https://www.buymeacoffee.com/nixrajput" },
-  { label: "Open Collective", url: "https://opencollective.com/nixrajput" },
 ] as const;
